@@ -261,6 +261,17 @@ def run_capability_detection(
         adapter = encode_adapter_factory(name, config, ffmpeg_service, smoke_workspace=smoke_workspace)
         encoders[name] = adapter.detect_capabilities(env)
 
+    hevc_vt_caps = encoders.get("hevc_videotoolbox")
+    if vt_caps.encoder_present and vt_caps.is_apple_silicon and hevc_vt_caps is not None:
+        smoke = hevc_vt_caps.smoke_test
+        vt_caps.qscale_option_detected = bool(hevc_vt_caps.available and smoke is not None and smoke.ok)
+        if vt_caps.qscale_option_detected:
+            vt_caps.notes.append("QScale (-q:v 60) 已通过真实短片段编码 smoke test 验证。")
+        else:
+            reason = hevc_vt_caps.reason or "hevc_videotoolbox QScale smoke test 未通过"
+            if reason not in vt_caps.reasons:
+                vt_caps.reasons.append(reason)
+
     cpu_eval = LibVmafCpuEvaluator(
         runner,
         ffmpeg_service,

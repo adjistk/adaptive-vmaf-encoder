@@ -11,7 +11,7 @@ from avenc.encoders.hevc_nvenc import HevcNvencAdapter
 from avenc.encoders.hevc_videotoolbox import HevcVideoToolboxAdapter
 from avenc.errors import AvencError
 from avenc.models.encode_config import AppConfig, EncodeConfig
-from avenc.models.environment import RuntimeEnvironment
+from avenc.models.environment import RuntimeEnvironment, SmokeTestResult
 
 NVENC_OPTION_NAMES = [
     "preset",
@@ -189,7 +189,18 @@ def test_videotoolbox_detect_requires_apple_silicon(config: AppConfig) -> None:
     assert caps.code == "not_apple_silicon"
 
 
-def test_videotoolbox_missing_quality_option_reports_specific_code(config: AppConfig) -> None:
+def _mac_videotoolbox_env() -> RuntimeEnvironment:
+    return RuntimeEnvironment(
+        is_macos=True,
+        is_arm64=True,
+        is_apple_silicon=True,
+        ffmpeg_available=True,
+        ffmpeg_encoders=["hevc_videotoolbox"],
+        platform_type="macos_apple_silicon",
+    )
+
+
+def _videotoolbox_adapter_with_smoke(config: AppConfig, smoke: SmokeTestResult) -> HevcVideoToolboxAdapter:
     class FakeFFmpeg:
         runner = None
 
@@ -198,17 +209,44 @@ def test_videotoolbox_missing_quality_option_reports_specific_code(config: AppCo
             return help_obj
 
     adapter = HevcVideoToolboxAdapter(config, FakeFFmpeg())  # type: ignore[arg-type]
-    env = RuntimeEnvironment(
-        is_macos=True,
-        is_arm64=True,
-        is_apple_silicon=True,
-        ffmpeg_available=True,
-        ffmpeg_encoders=["hevc_videotoolbox"],
-        platform_type="macos_apple_silicon",
+    adapter._execute_smoke_with_cleanup = lambda runner: smoke  # type: ignore[method-assign]
+    return adapter
+
+
+def test_videotoolbox_no_q_avoption_but_smoke_succeeds(config: AppConfig) -> None:
+    smoke = SmokeTestResult(ok=True, message="smoke test ok")
+    adapter = _videotoolbox_adapter_with_smoke(config, smoke)
+    caps = adapter.detect_capabilities(_mac_videotoolbox_env())
+    assert caps.available
+    assert caps.code == ""
+    assert caps.smoke_test is smoke
+
+
+def test_videotoolbox_qscale_smoke_failure_reports_specific_code(config: AppConfig) -> None:
+    smoke = SmokeTestResult(
+        ok=False,
+        code="videotoolbox_smoke_test_failed",
+        message="smoke test 失败",
+        details={"stderr_tail": "-q:v qscale not available for encoder. Use -b:v bitrate instead."},
     )
-    caps = adapter.detect_capabilities(env)
+    adapter = _videotoolbox_adapter_with_smoke(config, smoke)
+    caps = adapter.detect_capabilities(_mac_videotoolbox_env())
     assert not caps.available
     assert caps.code == "videotoolbox_quality_mode_unavailable"
+    assert caps.smoke_test is smoke
+
+
+def test_videotoolbox_generic_smoke_failure_keeps_smoke_code(config: AppConfig) -> None:
+    smoke = SmokeTestResult(
+        ok=False,
+        code="videotoolbox_smoke_test_failed",
+        message="硬件编码失败",
+        details={"stderr_tail": "Error while opening encoder"},
+    )
+    adapter = _videotoolbox_adapter_with_smoke(config, smoke)
+    caps = adapter.detect_capabilities(_mac_videotoolbox_env())
+    assert not caps.available
+    assert caps.code == "videotoolbox_smoke_test_failed"
 
 
 def test_nvenc_detect_without_gpu(config: AppConfig) -> None:

@@ -53,17 +53,6 @@ def detect_videotoolbox_capabilities(
             caps.reasons.append("无法读取 hevc_videotoolbox 编码器选项")
         else:
             caps.pixel_formats = list(help_obj.supported_pixel_formats)
-            q_opt = help_obj.options.get("q")
-            if q_opt is not None and q_opt.type in {"int", "int64", "float", "double"}:
-                caps.qscale_option_detected = True
-                caps.q_option_type = q_opt.type
-            else:
-                caps.reasons.append(
-                    "hevc_videotoolbox 未暴露 -q:v / QScale 质量选项，无法使用质量模式搜索"
-                )
-    if caps.qscale_option_detected:
-        caps.notes.append(
-            "QScale/Q option detected; -q:v 60 maps to approximately 0.60 quality property on current FFmpeg. "
-            "Actual support is confirmed by the encoder smoke test."
-        )
+    # QScale (-q:v) 是 FFmpeg CLI 通用选项而非编码器 AVOption，
+    # 其真实可用性由编码器适配器的 -q:v 60 smoke test 结果回填。
     return caps

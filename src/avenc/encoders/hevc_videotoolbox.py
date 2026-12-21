@@ -50,8 +50,8 @@ class HevcVideoToolboxAdapter(BaseEncoderAdapter):
         return f"quality={self.apple_config.initial_quality}"
 
     def raw_quality_args(self, quality_value: int | float) -> list[str]:
-        # 当前 FFmpeg VideoToolbox 实现将 QScale 归一化后写入 kVTCompressionPropertyKey_Quality。
-        # 若构建不支持 -q:v，detect_capabilities 会返回 videotoolbox_quality_mode_unavailable。
+        # -q:v 是 FFmpeg CLI 的通用逐流选项，并非编码器 AVOption；
+        # 实际是否可用由 detect_capabilities 中的真实编码 smoke test 验证。
         return ["-q:v", self._format_quality(quality_value)]
 
     def container_specific_args(self, container_extension: str, config: EncodeConfig) -> list[str]:
@@ -98,22 +98,6 @@ class HevcVideoToolboxAdapter(BaseEncoderAdapter):
             self._capabilities = caps
             return caps
         self._help = help_obj
-        q_option = help_obj.options.get("q")
-        if q_option is None or q_option.type not in {"int", "int64", "float", "double"}:
-            caps = EncoderCapabilities(
-                encoder=self.name,
-                available=False,
-                code="videotoolbox_quality_mode_unavailable",
-                reason=(
-                    "当前 FFmpeg 的 hevc_videotoolbox 未暴露 -q:v / QScale 质量选项；"
-                    "按规范不会静默改用 CRF、平均码率或其他码控模式"
-                ),
-                options=sorted(help_obj.options),
-                pixel_formats=list(help_obj.supported_pixel_formats),
-                notes=["需要支持 QScale 质量模式的 FFmpeg 构建（macOS 12+ / FFmpeg 5+）。"],
-            )
-            self._capabilities = caps
-            return caps
         try:
             self._validate_detected_options()
         except EncoderError as exc:
@@ -129,23 +113,50 @@ class HevcVideoToolboxAdapter(BaseEncoderAdapter):
             self._capabilities = caps
             return caps
         smoke = self._execute_smoke_with_cleanup(self.ffmpeg.runner)
+        if not smoke.ok:
+            qscale_unavailable = self._is_qscale_unavailable(smoke)
+            caps = EncoderCapabilities(
+                encoder=self.name,
+                available=False,
+                code=(
+                    "videotoolbox_quality_mode_unavailable"
+                    if qscale_unavailable
+                    else smoke.code
+                ),
+                reason=(
+                    "当前 FFmpeg/macOS 的 hevc_videotoolbox 不接受 -q:v / QScale 质量模式；"
+                    "按规范不会静默改用 CRF、平均码率或其他码控模式"
+                    if qscale_unavailable
+                    else smoke.message
+                ),
+                options=sorted(help_obj.options),
+                pixel_formats=list(help_obj.supported_pixel_formats),
+                smoke_test=smoke,
+                notes=["QScale 支持以本机真实短片段编码 smoke test 结果为准。"],
+            )
+            self._capabilities = caps
+            return caps
         caps = EncoderCapabilities(
             encoder=self.name,
-            available=smoke.ok,
-            code="" if smoke.ok else smoke.code,
-            reason="" if smoke.ok else smoke.message,
+            available=True,
+            code="",
+            reason="",
             options=sorted(help_obj.options),
             pixel_formats=list(help_obj.supported_pixel_formats),
             smoke_test=smoke,
             notes=[
-                f"QScale option detected: -q <{q_option.type}>; -q:v 60 maps to roughly 0.60 "
-                "VideoToolbox quality property in current FFmpeg implementations.",
+                "QScale (-q:v) 支持已通过真实短片段编码 smoke test 验证（-q:v 60）。",
                 "This mapping is not a permanent cross-version guarantee; smoke test on the local "
                 "FFmpeg build is authoritative.",
             ],
         )
         self._capabilities = caps
         return caps
+
+    @staticmethod
+    def _is_qscale_unavailable(smoke: SmokeTestResult) -> bool:
+        stderr = str((smoke.details or {}).get("stderr_tail", "")).lower()
+        return "qscale not available" in stderr
 
     def _smoke_test_args(self, output_path: Path, pix_fmt: str) -> list[str]:
         args = [
