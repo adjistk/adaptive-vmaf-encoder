@@ -15,3 +15,5 @@ temp/
 reports/
 *.partial.*
 *.log
+.obsidian/
+.DS_Store
