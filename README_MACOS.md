@@ -4,7 +4,7 @@
 
 通用安装步骤、全部命令、质量流程与故障排查见主文档 [README.md](README.md)。
 
-> **验证状态**：当前仓库的验证环境为 Windows + NVIDIA，macOS Apple Silicon 路径**尚未在真实 Mac 上运行（`not_run`）**。代码、能力检测、smoke test 与测试入口 `tests/hardware/test_videotoolbox.py` 均已就绪；请在目标 Mac 上按本文完成 `avenc doctor` 与硬件测试验收。状态记录见 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
+> **验证状态**：已在真实 macOS Apple Silicon 实机验证（2026-12-22，Darwin arm64，Python 3.12.13，Homebrew FFmpeg 9.0.2）：`avenc doctor` 总体状态 `ok`（退出码 0），`tests/unit` 170 passed，`tests/integration` 36 passed，`tests/hardware/test_videotoolbox.py` 2 passed（NVENC/CUDA 用例按平台跳过）。验证环境与结果记录见 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
 
 ## 1. 平台与技术路线
 
@@ -60,7 +60,7 @@ avenc doctor --json | tee doctor_macos.json
 - `evaluators.cuda.available == false`（macOS 预期不支持）；
 - 以上全部满足时 `status == "ok"`、退出码 `0`。
 
-若 `hevc_videotoolbox` 不暴露 `-q:v` / QScale，会返回 `videotoolbox_quality_mode_unavailable`，**不会静默改用码率控制**。若 FFmpeg 缺少 `libvmaf`，会明确返回 `vmaf_cpu_unavailable`（退出码 4）。
+若真实 `-q:v 60` 编码 smoke test 表明不支持 QScale，会返回 `videotoolbox_quality_mode_unavailable`，**不会静默改用码率控制**（`-q:v` 是 FFmpeg CLI 通用逐流选项，不作为编码器 AVOption 出现在 `-h encoder=hevc_videotoolbox` 中）。若 FFmpeg 缺少 `libvmaf`，会明确返回 `vmaf_cpu_unavailable`（退出码 4）。
 
 ## 5. 常用命令
 
@@ -102,6 +102,8 @@ python -m pytest tests/unit -q
 python -m pytest tests/integration -q
 python -m pytest tests/hardware/test_videotoolbox.py -v
 ```
+
+实测结果（macOS Apple Silicon + Homebrew FFmpeg 9.0.2，2026-12-22）：`ruff` / `mypy` 通过；`tests/unit` 170 passed；`tests/integration` 36 passed；`tests/hardware` 2 passed、5 skipped（跳过项均为需要 Windows + NVIDIA 的 NVENC/CUDA 用例）；`tests/hardware/test_videotoolbox.py` 2 passed。
 
 `tests/hardware/test_videotoolbox.py` 会检查：
 

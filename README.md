@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | Windows + NVIDIA | `hevc_nvenc` | `-cq`（10～45，初始 24，数值越小质量越高） | `cuda`（`libvmaf_cuda`） | 已实机验证（RTX 4070 SUPER） |
 | Windows + NVIDIA | `av1_nvenc` | `-cq`（10～55，初始 30，数值越小质量越高） | `cuda` | 已实机验证 |
-| macOS Apple Silicon | `hevc_videotoolbox` | `-q:v` / QScale（30～90，初始 60，数值越大质量越高） | `cpu`（`libvmaf`） | 代码与测试已就绪，**尚未在真实 Mac 上运行（not_run）** |
+| macOS Apple Silicon | `hevc_videotoolbox` | `-q:v` / QScale（30～90，初始 60，数值越大质量越高） | `cpu`（`libvmaf`） | 已实机验证（Apple Silicon + Homebrew FFmpeg 9.0.2，2026-12-22）：`doctor` 退出码 0、`tests/hardware/test_videotoolbox.py` 2 passed |
 
 几点需要提前知道：
 
@@ -518,9 +518,8 @@ python -m pytest -q                     # 全部
 ## 9. 已知限制
 
 1. 第一版不支持全片 VMAF（`verification.full_vmaf` 只能为 `false`）；所有 VMAF 都是抽样估计，异常位置也只代表抽样发现的位置。
-2. macOS Apple Silicon 的 VideoToolbox 与 CPU VMAF 路径尚未在真实 Mac 上运行，需在目标机器运行 `tests/hardware/test_videotoolbox.py` 验收。
-3. 常见 Windows 预构建 FFmpeg 不含 `libvmaf_cuda`；CUDA VMAF 需要自建 FFmpeg。高度小于 144 的素材无法由 NVDEC 解码，CUDA 路径会明确失败，需改用常规分辨率或 `--vmaf-backend cpu`。
-4. 仅支持 Windows + NVIDIA 与 macOS Apple Silicon ARM64；仅支持单张 NVIDIA GPU；仅支持 `.mkv`、`.mp4`、`.m4v`、`.mov` 输出容器。
-5. 输入文件被编辑或混流会改变指纹，使缓存和参考样本失效，需要重新执行任务。
-6. 多进程 `batch --workers > 1` 时，Windows NVIDIA 编码任务仍受 GPU 设备锁限制按 `gpu_tasks_per_device` 串行；同一输入/输出路径受路径锁保护。
-7. 删除 `temp/encodes/` 中已完成任务目录不会影响历史任务与报告，但正在运行或可恢复任务的临时文件请不要手动删除。
+2. 常见 Windows 预构建 FFmpeg 不含 `libvmaf_cuda`；CUDA VMAF 需要自建 FFmpeg。高度小于 144 的素材无法由 NVDEC 解码，CUDA 路径会明确失败，需改用常规分辨率或 `--vmaf-backend cpu`。
+3. 仅支持 Windows + NVIDIA 与 macOS Apple Silicon ARM64；仅支持单张 NVIDIA GPU；仅支持 `.mkv`、`.mp4`、`.m4v`、`.mov` 输出容器。
+4. 输入文件被编辑或混流会改变指纹，使缓存和参考样本失效，需要重新执行任务。
+5. 多进程 `batch --workers > 1` 时，Windows NVIDIA 编码任务仍受 GPU 设备锁限制按 `gpu_tasks_per_device` 串行；同一输入/输出路径受路径锁保护。
+6. 删除 `temp/encodes/` 中已完成任务目录不会影响历史任务与报告，但正在运行或可恢复任务的临时文件请不要手动删除。

@@ -14,6 +14,17 @@
 | Python | 3.12.10（venv） |
 | 平台判定 | `platform_type = windows_nvidia` |
 
+### macOS 验证环境
+
+| 项目 | 值 |
+|---|---|
+| 日期 | 2026-12-22 |
+| 操作系统 | macOS（Darwin arm64） |
+| 硬件 | Apple Silicon ARM64 |
+| FFmpeg | Homebrew `ffmpeg 9.0.2_1`（bottle；含 `hevc_videotoolbox`、`libvmaf`；不含 `hevc_nvenc`/`av1_nvenc`/`libvmaf_cuda`） |
+| Python | 3.12.13（venv） |
+| 平台判定 | `platform_type = macos_apple_silicon` |
+
 ## 验收矩阵与结果
 
 | 测试项 | 状态 | 证据 / 说明 |
@@ -26,10 +37,10 @@
 | Windows + NVIDIA：CPU libvmaf 显式后端 | **PASS** | 使用 `--vmaf-backend cpu` 显式指定（非静默切换）；`tests/integration/test_vmaf_cpu.py` 真实 `libvmaf` 测试（`n_subsample=1/2`、逐帧 JSON、时间轴/像素格式拒绝）通过；全部端到端集成测试基于该后端 |
 | Windows + NVIDIA：GPU 设备锁与显存并发控制（单卡单槽） | **PASS** | `tests/hardware/test_nvenc.py::test_gpu_device_lock_serializes_tasks` 验证第二个任务被阻塞、取消时返回 `interrupted` |
 | Windows：仅有 HEVC NVENC、不支持 AV1 的 GPU | **not_run** | 当前机器同时支持 HEVC 与 AV1；能力检测与报告逻辑已实现（不可用编码器必须给出结构化原因），但未在真实老卡上验证 |
-| macOS Apple Silicon：HEVC VideoToolbox 编码 | **not_run** | 当前验证环境无 macOS ARM64 硬件。代码、能力检测（含 QScale 选项检测、`-tag:v hvc1` 仅用于 MP4/MOV）、smoke test 与真实输出测试入口 `tests/hardware/test_videotoolbox.py` 已实现 |
-| macOS Apple Silicon：QScale 质量模式 | **not_run** | 同上；若 `hevc_videotoolbox` 不支持 `-q:v`/QScale，返回 `videotoolbox_quality_mode_unavailable`，不会静默切换码控模式 |
-| macOS Apple Silicon：CPU VMAF 与软件解码回退 | **not_run** | 同上；VideoToolbox 解码尝试失败时回退软件解码并在结果中记录解码方式 |
-| macOS Apple Silicon：CUDA 不可用 | 代码路径断言已实现（非实机） | `tests/hardware/test_videotoolbox.py` 包含 `diag.evaluators["cuda"].available == False` 与 `status == ok` 断言，待 Mac 实机执行 |
+| macOS Apple Silicon：HEVC VideoToolbox 编码 | **PASS** | `avenc doctor` 退出码 0、`status=ok`，`encoders.hevc_videotoolbox.available=true`（真实短片段 smoke test 通过）；`tests/hardware/test_videotoolbox.py` **2 passed**（含真实 HEVC 编码输出、MP4 `-tag:v hvc1` 与 MKV 不添加 tag 断言） |
+| macOS Apple Silicon：QScale 质量模式 | **PASS** | `avenc doctor` 中 `VideoToolbox：QScale=是`；以真实 `-q:v 60` 编码 smoke test 作为支持判定依据（`-q:v` 为 FFmpeg CLI 通用逐流选项，不出现在 `-h encoder=hevc_videotoolbox` 的 AVOption 列表中）；若 smoke test 返回 `qscale not available`，仍返回 `videotoolbox_quality_mode_unavailable`，不会静默切换码控模式 |
+| macOS Apple Silicon：CPU VMAF 与软件解码回退 | **PASS** | `avenc doctor` 中 `evaluators.cpu.available=true`，`libvmaf` smoke test 30 帧、mean=95.21；`tests/integration` 使用 `--vmaf-backend cpu` 真实执行 **36 passed**；VideoToolbox 解码失败回退软件解码并在结果中记录的逻辑由单元测试覆盖 |
+| macOS Apple Silicon：CUDA 不可用 | **PASS** | `tests/hardware/test_videotoolbox.py` 实机断言 `diag.evaluators["cuda"].available == False`、`diag.status == "ok"`、`diag.exit_code == 0` 均通过；macOS 上 NVENC/CUDA 硬件用例按规则 skip |
 
 ### 本次 CUDA VMAF FFmpeg 构建要点
 
@@ -47,10 +58,12 @@ python -m mypy                          # Success: no issues found in 51 source 
 python -m pytest                        # 单元 + 集成 + 硬件入口
 ```
 
-- 单元测试：全部通过（覆盖模型/配置/路径、进程管理、FFmpeg 解析、输出校验与流策略、抽样统计、VMAF 统计与校验、搜索、缓存、任务状态、存储/锁、CLI、报告、固定素材清单）。
-- 集成测试（真实 FFmpeg/FFprobe，本机 RTX 4070 SUPER）：进程层（非零退出、超时、取消）、探测、真实 NVENC 编码（含流保留/原子输出/不覆盖保护/dry-run、旋转元数据输入全流程自动旋转）、CPU VMAF、独立验证与扩大抽样、阶段中断恢复（探测/抽样/搜索/编码/验证、覆盖提交备份恢复、未预期异常落 FAILED 与报告）、任务锁并发拒绝、批处理失败隔离与输出目录排除、固定素材属性与不兼容输入拒绝，全部通过。
-- 硬件测试：Windows NVIDIA 用例全部通过（HEVC/AV1 NVENC smoke、真实输出、GPU 设备锁、CUDA VMAF 2 项）；VideoToolbox 用例因无 macOS 硬件按规则 `skip`（记录为 `not_run`）。
-- 2026-12-22 CUDA VMAF 补验命令：`avenc doctor --json`（退出码 0，`status=ok`）、`python -m pytest tests/hardware/test_cuda_vmaf.py -v`（2 passed）、`avenc encode ... --encoder hevc_nvenc --vmaf-backend cuda --json`（640x360 5s 输入，成功且候选 `backend=cuda`）。
+- 单元测试：全部通过（Windows 与 macOS 均通过；macOS 2026-12-22 实测 **170 passed**）。
+- 集成测试（真实 FFmpeg/FFprobe，Windows RTX 4070 SUPER）：进程层（非零退出、超时、取消）、探测、真实 NVENC 编码（含流保留/原子输出/不覆盖保护/dry-run、旋转元数据输入全流程自动旋转）、CPU VMAF、独立验证与扩大抽样、阶段中断恢复（探测/抽样/搜索/编码/验证、覆盖提交备份恢复、未预期异常落 FAILED 与报告）、任务锁并发拒绝、批处理失败隔离与输出目录排除、固定素材属性与不兼容输入拒绝，全部通过。
+- 集成测试（真实 FFmpeg/FFprobe，macOS Apple Silicon + Homebrew FFmpeg 9.0.2）：`python -m pytest tests/integration -q` **36 passed**（覆盖真实 `hevc_videotoolbox` + CPU `libvmaf` 编码、搜索、验证、扩大抽样、恢复与批处理；测试素材显式标注 `smpte170m` 以匹配 VideoToolbox 的 BT.601 输出标签）。
+- 硬件测试：Windows NVIDIA 用例全部通过（HEVC/AV1 NVENC smoke、真实输出、GPU 设备锁、CUDA VMAF 2 项）；macOS 实测 `python -m pytest tests/hardware -q` 为 **2 passed, 5 skipped**（`tests/hardware/test_videotoolbox.py` 2 项通过，NVENC/CUDA 5 项按平台跳过）。
+- macOS 验收命令（2026-12-22）：`avenc doctor`（退出码 0，`status=ok`，`hevc_videotoolbox`/CPU `libvmaf` 可用，`QScale=是`，CUDA 不可用）、`python -m ruff check src tests` 与 `python -m mypy` 通过、`python -m pytest tests/unit -q`（170 passed）、`python -m pytest tests/integration -q`（36 passed）、`python -m pytest tests/hardware/test_videotoolbox.py -v`（2 passed）。
+- 2026-12-22 CUDA VMAF 补验命令（Windows）：`avenc doctor --json`（退出码 0，`status=ok`）、`python -m pytest tests/hardware/test_cuda_vmaf.py -v`（2 passed）、`avenc encode ... --encoder hevc_nvenc --vmaf-backend cuda --json`（640x360 5s 输入，成功且候选 `backend=cuda`）。
 - 示例输出见 [docs/examples/](examples/README.md)。
 
 ## 在真实硬件上复验
@@ -70,7 +83,6 @@ avenc doctor --json
 
 ## 仍需在真实硬件上确认的事项
 
-1. macOS Apple Silicon（ARM64）实机上的 HEVC VideoToolbox 编码、QScale 行为、`hvc1` tag、CPU VMAF 与硬件/软件解码路径。
-2. 仅支持 HEVC NVENC 的较旧 NVIDIA GPU 上 AV1 NVENC 不可用时的实际展示与拒绝行为。
-3. 长时长、大分辨率真实影片的吞吐与磁盘占用（功能正确性已通过短素材与长 64s 脱离测试验证，但未做性能基准承诺）。
-4. 高度 <144 的极小分辨率素材无法走 NVDEC 解码（CUDA 路径按设计明确失败）；如需支持，需另行决策是否允许软件解码回退。
+1. 仅支持 HEVC NVENC 的较旧 NVIDIA GPU 上 AV1 NVENC 不可用时的实际展示与拒绝行为。
+2. 长时长、大分辨率真实影片的吞吐与磁盘占用（功能正确性已通过短素材与长 64s 脱离测试验证，但未做性能基准承诺）。
+3. 高度 <144 的极小分辨率素材无法走 NVDEC 解码（CUDA 路径按设计明确失败）；如需支持，需另行决策是否允许软件解码回退。
