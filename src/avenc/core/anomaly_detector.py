@@ -91,6 +91,22 @@ def detect_anomalies(
             )
     if anomalies:
         reasons.append(f"anomalous_segments_detected: {len(anomalies)}")
+    elif reasons and aggregate.segments:
+        # 仅由整体约束/离散度/搜索-验证差异触发时，用最低分片段承载异常定位信息
+        worst = min(aggregate.segments, key=lambda seg: seg.mean_vmaf)
+        anomalies.append(
+            AnomalyItem(
+                stage=stage,  # type: ignore[arg-type]
+                segment_index=worst.index,
+                start=worst.start,
+                duration=worst.duration,
+                mean_vmaf=round(worst.mean_vmaf, 4),
+                p5_vmaf=round(worst.p5_vmaf, 4),
+                p1_vmaf=round(worst.p1_vmaf, 4),
+                reason="; ".join(reasons),
+                n_subsample=aggregate.n_subsample,
+            )
+        )
     return anomalies, reasons
 
 

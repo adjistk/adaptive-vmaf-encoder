@@ -90,6 +90,21 @@ def test_detect_anomalies_trigger_reasons_and_disclaimers() -> None:
     assert sampling_coverage_summary(100.0, 25.0, 5) == "5 segments, 25.0s sampled (25.00% of 100.0s)"
 
 
+def test_detect_anomalies_synthesizes_item_for_non_segment_trigger() -> None:
+    cfg = default_config()
+    agg = _aggregate([(97.0, 94.0, 93.0), (96.0, 92.0, 90.0)])
+    anomalies, reasons = detect_anomalies(
+        agg, cfg, stage="expanded_verification", search_mean_vmaf=90.0
+    )
+    assert any("search_verify_diff_too_large" in r for r in reasons)
+    assert len(anomalies) == 1
+    item = anomalies[0]
+    assert item.stage == "expanded_verification"
+    assert item.segment_index == 1
+    assert item.start == 30.0
+    assert "search_verify_diff_too_large" in item.reason
+
+
 def test_summary_and_anomaly_rows_include_required_fields(tmp_path: Path) -> None:
     cfg = default_config()
     agg = _aggregate([(97.0, 94.0, 93.0), (91.0, 86.0, 84.0)])
