@@ -1,27 +1,37 @@
-# macOS Apple Silicon 安装与使用
+# macOS Apple Silicon 使用说明
 
-适用于 macOS ARM64（Apple Silicon）。该平台使用 **HEVC VideoToolbox** 编码器（`hevc_videotoolbox`，QScale 质量模式 `-q:v`，范围 30～90）与 **CPU libvmaf** 质量评估后端；不使用、也不假装支持 NVIDIA/CUDA。
+本文只补充 **macOS ARM64（Apple Silicon）** 的平台专属内容：环境准备、`doctor` 预期结果、VideoToolbox 注意事项与实机验收。
 
-> **验证状态说明**：本仓库的验证环境为 Windows + NVIDIA，**macOS Apple Silicon 路径未在真实 Mac 上运行（状态 `not_run`）**。相关代码、能力检测（含 QScale 选项检查）、smoke test、真实输出测试入口和文档已就绪；请在目标 Mac 上按下方步骤运行 `avenc doctor` 与 `tests/hardware/test_videotoolbox.py` 完成实机验收。
+通用安装步骤、全部命令、质量流程与故障排查见主文档 [README.md](README.md)。
 
-## 1. 前置条件
+> **验证状态**：当前仓库的验证环境为 Windows + NVIDIA，macOS Apple Silicon 路径**尚未在真实 Mac 上运行（`not_run`）**。代码、能力检测、smoke test 与测试入口 `tests/hardware/test_videotoolbox.py` 均已就绪；请在目标 Mac 上按本文完成 `avenc doctor` 与硬件测试验收。状态记录见 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
 
-1. **Apple Silicon Mac**（M1/M2/M3/M4 等，ARM64；不支持仅 x86_64 运行环境）。
-2. **Python 3.11+**（ARM64 原生；可用 `brew install python@3.12` 或 python.org 安装）。
-3. **FFmpeg / FFprobe**：需要包含 `hevc_videotoolbox` 与 `libvmaf` 滤镜的构建：
-   ```bash
-   brew install ffmpeg
-   ffmpeg -hide_banner -encoders | grep hevc_videotoolbox
-   ffmpeg -hide_banner -filters | grep libvmaf
-   ```
-   如未加入 PATH，可设置：
-   ```bash
-   export AVENC_FFMPEG="$(which ffmpeg)"
-   export AVENC_FFPROBE="$(which ffprobe)"
-   ```
-4. 不需要也不应设置 CUDA；macOS 上 CUDA VMAF 用例会自动跳过并记录 `not_run`。
+## 1. 平台与技术路线
 
-## 2. 安装项目
+- 编码器：`hevc_videotoolbox`，使用 QScale 质量模式（`-q:v`，范围 30～90，初始 60，数值越大质量越高）。
+- VMAF 后端：CPU `libvmaf`（`--vmaf-backend cpu`）。
+- 不使用、也不支持 NVIDIA/CUDA。
+
+## 2. 前置条件
+
+1. **Apple Silicon Mac**（M1/M2/M3/M4 等，ARM64）；不支持仅 x86_64 运行环境。
+2. **Python 3.11+**（ARM64 原生）：可用 `brew install python@3.12`，或从 python.org 安装。
+3. **FFmpeg / FFprobe**：需包含 `hevc_videotoolbox` 与 `libvmaf`：
+
+```bash
+brew install ffmpeg
+ffmpeg -hide_banner -encoders | grep hevc_videotoolbox
+ffmpeg -hide_banner -filters | grep libvmaf
+```
+
+4. FFmpeg 不在 `PATH` 时，设置环境变量：
+
+```bash
+export AVENC_FFMPEG="$(which ffmpeg)"
+export AVENC_FFPROBE="$(which ffprobe)"
+```
+
+## 3. 安装
 
 ```bash
 cd adaptive-vmaf-encoder
@@ -32,59 +42,58 @@ python -m pip install -e ".[dev]"
 avenc --help
 ```
 
-## 3. 环境诊断
+## 4. 环境诊断
 
 ```bash
 avenc doctor
 avenc doctor --json | tee doctor_macos.json
 ```
 
-预期要点：
-- `environment.platform_type == "macos_apple_silicon"`（ARM64）；
+预期结果：
+
+- `environment.platform_type == "macos_apple_silicon"`；
 - `videotoolbox.encoder_present == true`；
-- `videotoolbox.qscale_option_detected == true`（若为 false，编码器质量模式不可用，程序会返回 `videotoolbox_quality_mode_unavailable`，**不会静默改用比特率等其他码控模式**）；
+- `videotoolbox.qscale_option_detected == true`；
 - `videotoolbox.libvmaf_cpu_available == true`；
-- `encoders.hevc_videotoolbox.available == true`（真实 2 秒短片段 smoke test 通过）；
+- `encoders.hevc_videotoolbox.available == true`（真实短片段 smoke test 通过）；
 - `evaluators.cpu.available == true`（真实 libvmaf smoke test 通过）；
 - `evaluators.cuda.available == false`（macOS 预期不支持）；
-- 全部满足时 `status == "ok"`、退出码 0。
+- 以上全部满足时 `status == "ok"`、退出码 `0`。
 
-若 FFmpeg 缺少 `libvmaf`，会明确返回 `vmaf_cpu_unavailable`（退出码 4），不会产生伪造分数。
+若 `hevc_videotoolbox` 不暴露 `-q:v` / QScale，会返回 `videotoolbox_quality_mode_unavailable`，**不会静默改用码率控制**。若 FFmpeg 缺少 `libvmaf`，会明确返回 `vmaf_cpu_unavailable`（退出码 4）。
 
-## 4. 编码
+## 5. 常用命令
 
 ```bash
-# 默认：macOS 默认 VMAF 后端为 CPU；自动选择 hevc_videotoolbox
+# 默认：hevc_videotoolbox + cpu 后端
 avenc encode input.mkv --json
 
 # 显式指定编码器与后端
 avenc encode input.mkv --encoder hevc_videotoolbox --vmaf-backend cpu
 
-# 指定输出（默认绝不覆盖已有输出）
+# 指定输出并允许覆盖（默认绝不覆盖已有输出）
 avenc encode input.mkv --output out/input.avenc.mkv --overwrite
 
-# 预览（不编码、不创建输出、不改变任务状态）
+# 预览，不编码、不创建任务
 avenc encode input.mkv --dry-run --json
 
-# 批量
+# 批量处理、异常导出与恢复
 avenc batch ./input --output ./output --recursive --json
-
-# 查看/导出异常
 avenc anomalies --export reports/anomalies.csv
-
-# 恢复中断任务
 avenc resume <task_id> --json
 avenc resume --all --json
 ```
 
-说明：
-- **质量参数方向**：`hevc_videotoolbox` 使用 QScale（数值越大质量越高，范围 30～90，初始 60），与 NVENC 的 CQ 方向相反；搜索器已按编码器方向适配。
-- **容器 tag**：对 MP4/MOV 容器按容器要求设置 `-tag:v hvc1`；对 MKV 等其他容器不无条件添加该 tag。
-- **像素格式**：按编码器支持的像素格式映射；CPU libvmaf 支持的 8/10-bit 4:2:0 等格式直接评估；不兼容格式明确返回 `vmaf_pixel_format_unsupported`。
-- **解码**：macOS 上可能尝试 VideoToolbox 硬件解码；若失败会回退软件解码并在 VMAF 结果中记录 `decoder` 字段，不会隐藏回退。
-- **M 系列 GPU 并发**：没有 CUDA 设备锁；`execution.default_workers` 默认 1，可按需通过 `batch --workers` 调整。
+## 6. macOS 平台注意事项
 
-## 5. 运行测试与实机验收
+- **质量参数方向**：`hevc_videotoolbox` 的 QScale 数值越大质量越高，与 NVENC 的 CQ 方向相反；搜索器按编码器方向统一处理。
+- **容器 tag**：MP4 / M4V / MOV 会按配置添加 `-tag:v hvc1`；MKV 等其他容器不添加。
+- **像素格式**：编码器输入按显式映射表适配（如 `yuv420p → nv12`、`yuv420p10le → p010le`）；不被 CPU `libvmaf` 支持的格式会返回 `vmaf_pixel_format_unsupported`，默认不自动转换位深。
+- **解码**：VMAF 评估默认会先尝试 VideoToolbox 硬件解码；失败时回退软件解码，并在结果的 `decoder` 字段中如实记录，不隐藏回退。
+- **并发**：macOS 没有 CUDA 设备锁；`execution.default_workers` 默认 1，可通过 `batch --workers` 调整，同一输入/输出路径仍受路径锁保护。
+- **输出容器**：仅支持 `.mkv`、`.mp4`、`.m4v`、`.mov`；不兼容字幕/附件流的处理方式与主文档一致。
+
+## 7. 实机验收与测试
 
 ```bash
 python -m ruff check src tests
@@ -94,25 +103,25 @@ python -m pytest tests/integration -q
 python -m pytest tests/hardware/test_videotoolbox.py -v
 ```
 
-`tests/hardware/test_videotoolbox.py` 会：
-1. 校验平台为 macOS ARM64 且 `hevc_videotoolbox` 存在、QScale 选项被检测到、CPU libvmaf 可用；
-2. 通过真实 2 秒 short smoke test 验证编码与 VMAF；
-3. 使用适配器生成真实 MP4（带 `-tag:v hvc1`）并复核 codec 为 HEVC，同时断言 MKV 容器不添加 `hvc1` tag；
-4. 断言 CUDA 评估器不可用且 `doctor` 状态 `ok`。
+`tests/hardware/test_videotoolbox.py` 会检查：
 
-若某项能力缺失，测试会跳过并给出明确原因（`not_run`），不会伪造通过。
+1. 平台为 macOS ARM64，且 `hevc_videotoolbox` 存在、QScale 选项可检测、CPU `libvmaf` 可用；
+2. 通过真实短片段 smoke test 验证 HEVC 编码与 VMAF；
+3. 生成带 `-tag:v hvc1` 的 MP4 并复核 codec 为 HEVC，同时断言 MKV 不添加 `hvc1`；
+4. 断言 CUDA 评估器不可用且 `doctor` 状态为 `ok`。
 
-## 6. 故障排查
+若某项能力缺失，测试会跳过或明确失败并给出原因，不会伪造通过。完成实机验收后，请把结果补充到 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
 
-| 现象 | 原因与处理 |
+## 8. macOS 常见故障
+
+| 现象 | 处理 |
 |---|---|
-| `not_apple_silicon` / `unsupported_platform` | 确认在 Apple Silicon ARM64 的原生 Python 上运行（`python -c "import platform;print(platform.machine())"` 应为 `arm64`） |
-| `videotoolbox_unavailable` | FFmpeg 构建缺少 `hevc_videotoolbox` 或平台不满足；使用 `brew install ffmpeg` 或带 VideoToolbox 的构建 |
-| `videotoolbox_quality_mode_unavailable` | 当前 `hevc_videotoolbox` 不暴露 `-q:v`/QScale；升级 FFmpeg；程序不会静默改用其他质量模式 |
-| `videotoolbox_smoke_test_failed` | 真实短片段编码失败；查看 `doctor --json` 中 `smoke_test.details` 的 stderr |
+| `not_apple_silicon` / `unsupported_platform` | 确认运行在 Apple Silicon ARM64 原生环境：`python -c "import platform; print(platform.machine())"` 应输出 `arm64`，并使用 ARM64 Python |
+| `videotoolbox_unavailable` | FFmpeg 缺少 `hevc_videotoolbox` 或平台不满足；使用 `brew install ffmpeg` 或带 VideoToolbox 的构建 |
+| `videotoolbox_quality_mode_unavailable` | 当前 FFmpeg 不支持 `-q:v` / QScale；升级 FFmpeg，程序不会静默改用其他码控模式 |
+| `videotoolbox_smoke_test_failed` | 查看 `doctor --json` 中 `smoke_test.details` 的 stderr |
 | `vmaf_cpu_unavailable` | FFmpeg 缺少 `libvmaf` 滤镜；重新安装带 `--enable-libvmaf` 的 FFmpeg |
-| `vmaf_option_unsupported` | 当前 libvmaf 不支持 `n_subsample`/`n_threads`；升级 FFmpeg，程序不会静默忽略抽样设置 |
-| `ffmpeg_missing` / `ffprobe_missing` | 设置 `AVENC_FFMPEG` / `AVENC_FFPROBE` 或检查 PATH |
-| 任务中断（退出码 8） | `avenc resume --all`；已校验输出不会被重写，不完整临时文件会清理 |
+| `vmaf_option_unsupported` | 当前 `libvmaf` 不支持 `n_subsample` / `n_threads`；升级 FFmpeg，程序不会静默忽略抽样设置 |
+| `ffmpeg_missing` / `ffprobe_missing` | 检查 `PATH`，或设置 `AVENC_FFMPEG` / `AVENC_FFPROBE` |
 
-完成实机验收后，可将结果补充到 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
+其他通用现象（输出已存在、目标不可达、搜索不稳定、中断恢复、批量处理等）见 [README.md](README.md) 第 4 节。
