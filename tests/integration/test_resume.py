@@ -19,6 +19,7 @@ from avenc.models.task import TaskStatus
 from avenc.paths import AppPaths
 from avenc.services.ffprobe import FFprobeService
 from avenc.services.file_lock import FileLock, TaskAlreadyRunningError, task_lock_path
+from avenc.services.output_manager import backup_output_path, temp_output_path
 from avenc.services.process_runner import ProcessRunner
 
 pytestmark = pytest.mark.integration
@@ -434,6 +435,164 @@ def test_resume_from_verifying_preserves_committed_output(
     assert "expanded_verified" in record.completed_phases
     assert record.search_result == before["search_result"]
     _assert_valid_output(ffprobe_bin, final_path)
+
+
+def _pending_record(
+    tmp_path: Path,
+    bars12: Path,
+    real_diagnostics: Diagnostics,
+    platform_encoder: str,
+    platform_vmaf_backend: str,
+):
+    paths = AppPaths.from_root(tmp_path / "data")
+    paths.ensure()
+    orchestrator = TaskOrchestrator(default_config(), paths, diagnostics=real_diagnostics)
+    output_dir = tmp_path / "out"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    record = orchestrator.build_task_record(
+        bars12,
+        EncodeOptions(
+            encoder=platform_encoder,
+            vmaf_backend=platform_vmaf_backend,
+            output_dir=output_dir,
+            overwrite=True,
+        ),
+    )
+    record.status = TaskStatus.ENCODING
+    record.phase = "encoding"
+    record.completed_phases = ["probed", "sampled", "searched"]
+    return paths, orchestrator, record
+
+
+def test_recover_pending_restores_backup_between_rename_steps(
+    tmp_path: Path,
+    bars12: Path,
+    real_diagnostics: Diagnostics,
+    platform_encoder: str,
+    platform_vmaf_backend: str,
+) -> None:
+    """旧输出已改名备份、临时文件尚未替换时崩溃：恢复旧输出并清理临时文件。"""
+    paths, orchestrator, record = _pending_record(
+        tmp_path, bars12, real_diagnostics, platform_encoder, platform_vmaf_backend
+    )
+    final_path = Path(record.output_path)
+    backup_path = backup_output_path(final_path, record.task_id)
+    temp_path = temp_output_path(final_path, record.task_id)
+    backup_path.write_bytes(b"old-good-output")
+    temp_path.write_bytes(b"new-partial-output")
+    assert not final_path.exists()
+    record.stats["pending_commit"] = {
+        "temp_path": str(temp_path),
+        "final_path": str(final_path),
+        "backup_path": str(backup_path),
+        "overwrite": True,
+        "temp_size_bytes": temp_path.stat().st_size,
+    }
+    orchestrator._save(record)
+
+    orchestrator._recover_pending(record, default_config())
+
+    assert final_path.read_bytes() == b"old-good-output"
+    assert not backup_path.exists()
+    assert not temp_path.exists()
+    assert "pending_commit" not in record.stats
+    assert "encoded" not in record.completed_phases
+    assert any("覆盖备份" in warning for warning in record.warnings)
+    saved = _task_state(paths, record.task_id)
+    assert saved["stats"].get("pending_commit") is None
+    events = "\n".join(p.read_text(encoding="utf-8") for p in sorted(paths.events_dir.glob("*.jsonl")))
+    assert "recovery_backup_restored" in events
+
+
+def test_recover_pending_adopts_completed_commit_and_removes_stale_backup(
+    tmp_path: Path,
+    bars12: Path,
+    real_diagnostics: Diagnostics,
+    platform_encoder: str,
+    platform_vmaf_backend: str,
+) -> None:
+    """正式文件已替换成功但状态未落盘：接管提交并清理遗留的旧输出备份。"""
+    paths, orchestrator, record = _pending_record(
+        tmp_path, bars12, real_diagnostics, platform_encoder, platform_vmaf_backend
+    )
+    final_path = Path(record.output_path)
+    backup_path = backup_output_path(final_path, record.task_id)
+    final_path.write_bytes(b"new-committed-output")
+    backup_path.write_bytes(b"old-good-output")
+    expected_codec = "av1" if record.encoder == "av1_nvenc" else "hevc"
+
+    def _fake_probe(path: Path):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(primary_video=SimpleNamespace(codec_name=expected_codec))
+
+    orchestrator.ffprobe.probe = _fake_probe  # type: ignore[method-assign]
+    record.stats["pending_commit"] = {
+        "temp_path": str(temp_output_path(final_path, record.task_id)),
+        "final_path": str(final_path),
+        "backup_path": str(backup_path),
+        "overwrite": True,
+        "temp_size_bytes": final_path.stat().st_size,
+    }
+    orchestrator._save(record)
+
+    orchestrator._recover_pending(record, default_config())
+
+    assert final_path.read_bytes() == b"new-committed-output"
+    assert not backup_path.exists()
+    assert "encoded" in record.completed_phases
+    assert record.stats.get("recovered_commit") is True
+    assert "pending_commit" not in record.stats
+    saved = _task_state(paths, record.task_id)
+    assert saved["stats"].get("recovered_commit") is True
+
+
+def test_unexpected_exception_marks_task_failed_with_report_and_log(
+    tmp_path: Path,
+    bars12: Path,
+    real_diagnostics: Diagnostics,
+    platform_encoder: str,
+    platform_vmaf_backend: str,
+) -> None:
+    """流水线内未预期异常必须落 FAILED、写报告/堆栈日志与事件，而不是停留在活跃状态。"""
+    paths = AppPaths.from_root(tmp_path / "data")
+    paths.ensure()
+    orchestrator = TaskOrchestrator(default_config(), paths, diagnostics=real_diagnostics)
+    output_dir = tmp_path / "out"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    record = orchestrator.build_task_record(
+        bars12,
+        EncodeOptions(
+            encoder=platform_encoder,
+            vmaf_backend=platform_vmaf_backend,
+            output_dir=output_dir,
+            overwrite=True,
+        ),
+    )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("boom-unexpected")
+
+    orchestrator._phase_probe = _boom  # type: ignore[method-assign]
+    result = orchestrator.run_record(record)
+
+    assert result.status == TaskStatus.FAILED
+    assert result.error is not None
+    assert result.error.code == "internal_error"
+    assert "RuntimeError: boom-unexpected" in result.error.message
+    assert result.report_path and Path(result.report_path).exists()
+    report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))
+    assert report["task"]["status"] == "failed"
+    assert report["task"]["error"]["code"] == "internal_error"
+    log_file = paths.logs_dir / f"internal_error_{record.task_id}.log"
+    assert log_file.exists()
+    assert "RuntimeError: boom-unexpected" in log_file.read_text(encoding="utf-8")
+    events = "\n".join(p.read_text(encoding="utf-8") for p in sorted(paths.events_dir.glob("*.jsonl")))
+    assert "internal_error" in events
+    assert "task_failed" in events
+    saved = _task_state(paths, record.task_id)
+    assert saved["status"] == "failed"
+    assert saved["error"]["code"] == "internal_error"
 
 
 def test_task_lock_rejects_concurrent_resume(

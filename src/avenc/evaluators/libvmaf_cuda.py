@@ -23,6 +23,21 @@ CUDA_SUPPORTED_SOURCE_PIX_FMTS: dict[str, str] = {
     "yuv444p16le": "yuv444p16le",
 }
 
+# NVDEC（-hwaccel cuda）可硬件解码的常见 codec；FFV1 等无损参考样本不在其中，
+# 必须走软件解码 + hwupload_cuda 才能进入 CUDA frames。
+NVDEC_SUPPORTED_CODECS: frozenset[str] = frozenset(
+    {
+        "h264",
+        "hevc",
+        "av1",
+        "vp8",
+        "vp9",
+        "mpeg2video",
+        "mpeg1video",
+        "vc1",
+    }
+)
+
 
 class LibVmafCudaEvaluator(BaseVmafEvaluator):
     backend = "cuda"
@@ -72,11 +87,31 @@ class LibVmafCudaEvaluator(BaseVmafEvaluator):
         self._scale_filter: str | None = None
         self._filter_help: FilterHelp | None = None
         self._conversion_notice: str | None = None
+        self._active_request: VmafRequest | None = None
+
+    def _input_uses_nvdec(self, info: MediaInfo | None) -> bool:
+        """该输入是否走 NVDEC；未探测或 NVDEC 不支持的 codec（如 FFV1）走软件解码上传。"""
+        if not self.use_nvdec:
+            return False
+        if info is None or info.primary_video is None:
+            return True
+        return info.primary_video.codec_name.lower() in NVDEC_SUPPORTED_CODECS
+
+    def _decode_summary(self, request: VmafRequest | None) -> str:
+        if request is None:
+            return "nvdec (cuda hwaccel)" if self.use_nvdec else "software decode + hwupload_cuda"
+        dist_nvdec = self._input_uses_nvdec(request.distorted_info)
+        ref_nvdec = self._input_uses_nvdec(request.reference_info)
+        if dist_nvdec and ref_nvdec:
+            return "nvdec (cuda hwaccel)"
+        if not dist_nvdec and not ref_nvdec:
+            return "software decode + hwupload_cuda"
+        dist_desc = "nvdec" if dist_nvdec else "software decode + hwupload_cuda"
+        ref_desc = "nvdec" if ref_nvdec else "software decode + hwupload_cuda"
+        return f"mixed (distorted: {dist_desc}; reference: {ref_desc})"
 
     def decoder_name(self) -> str:
-        if self.use_nvdec:
-            return "nvdec (cuda hwaccel)"
-        return "software decode + hwupload_cuda"
+        return self._decode_summary(getattr(self, "_active_request", None))
 
     def _target_cuda_format(self, distorted: MediaInfo, reference: MediaInfo) -> str:
         dist_video = distorted.primary_video
@@ -116,22 +151,14 @@ class LibVmafCudaEvaluator(BaseVmafEvaluator):
         return self._target_cuda_format(distorted, reference)
 
     def build_input_args(self, request: VmafRequest, pix_fmt_cuda: str | None = None) -> list[str]:
-        if not self.use_nvdec:
-            return ["-i", request.distorted_path, "-i", request.reference_path]
-        return [
-            "-hwaccel",
-            "cuda",
-            "-hwaccel_output_format",
-            "cuda",
-            "-i",
-            request.distorted_path,
-            "-hwaccel",
-            "cuda",
-            "-hwaccel_output_format",
-            "cuda",
-            "-i",
-            request.reference_path,
-        ]
+        args: list[str] = []
+        if self._input_uses_nvdec(request.distorted_info):
+            args += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+        args += ["-i", request.distorted_path]
+        if self._input_uses_nvdec(request.reference_info):
+            args += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+        args += ["-i", request.reference_path]
+        return args
 
     def _choose_scale_filter(self, available_filters: set[str]) -> tuple[str | None, str | None]:
         """按配置与 FFmpeg 可用滤镜选择 CUDA 格式适配滤镜，返回 (滤镜名, 不可用原因)。"""
@@ -177,13 +204,12 @@ class LibVmafCudaEvaluator(BaseVmafEvaluator):
             options.append(f"n_threads={request.threads}")
         opt_str = ":".join(options)
         scale_expr = f"{scale_filter}=format={target_fmt}"
-        if self.use_nvdec:
-            dist_chain = f"[0:v]setpts=PTS-STARTPTS,{scale_expr}[d];"
-            ref_chain = f"[1:v]setpts=PTS-STARTPTS,{scale_expr}[r];"
-        else:
-            # nvdec 关闭：软件解码后上传 CUDA frames，再做格式适配
-            dist_chain = f"[0:v]setpts=PTS-STARTPTS,hwupload_cuda,{scale_expr}[d];"
-            ref_chain = f"[1:v]setpts=PTS-STARTPTS,hwupload_cuda,{scale_expr}[r];"
+        # 按输入实际解码路径决定是否需要 hwupload_cuda：NVDEC 输入已是 CUDA frames，
+        # 软件解码输入（如 FFV1 无损参考样本）必须先上传为 CUDA frames 再做格式适配。
+        dist_upload = "" if self._input_uses_nvdec(request.distorted_info) else "hwupload_cuda,"
+        ref_upload = "" if self._input_uses_nvdec(request.reference_info) else "hwupload_cuda,"
+        dist_chain = f"[0:v]setpts=PTS-STARTPTS,{dist_upload}{scale_expr}[d];"
+        ref_chain = f"[1:v]setpts=PTS-STARTPTS,{ref_upload}{scale_expr}[r];"
         return f"{dist_chain}{ref_chain}[d][r]libvmaf_cuda={opt_str}"
 
     def detect_capabilities(self, env: RuntimeEnvironment) -> EvaluatorCapabilities:
@@ -241,20 +267,24 @@ class LibVmafCudaEvaluator(BaseVmafEvaluator):
                 reason=scale_reason or "无法选择 CUDA 缩放滤镜",
                 supported_pixel_formats=list(CUDA_SUPPORTED_SOURCE_PIX_FMTS),
             )
-        if not self.use_nvdec and "hwupload_cuda" not in env.ffmpeg_filters:
+        if "hwupload_cuda" not in env.ffmpeg_filters:
+            reason = (
+                "CUDA VMAF 需要 hwupload_cuda 滤镜：NVDEC 不支持的输入（例如 FFV1 无损参考样本）"
+                "必须经软件解码后上传为 CUDA frames，但当前 FFmpeg 不包含该滤镜"
+            )
             return EvaluatorCapabilities(
                 backend="cuda",
                 name=self.name,
                 filter_name=self.filter_name,
                 available=False,
                 code="vmaf_cuda_unavailable",
-                reason="nvidia.acceleration.nvdec=false 时需要 hwupload_cuda 滤镜，但当前 FFmpeg 不包含该滤镜",
+                reason=reason,
                 supported_pixel_formats=list(CUDA_SUPPORTED_SOURCE_PIX_FMTS),
             )
         self._scale_filter = chosen_scale
-        decode_chain = "NVDEC" if self.use_nvdec else "software decode + hwupload_cuda"
         notes.append(
-            f"libvmaf_cuda requires CUDA frames ({decode_chain} -> {chosen_scale} -> libvmaf_cuda); "
+            f"libvmaf_cuda requires CUDA frames (NVDEC for hardware-decodable codecs; "
+            f"software decode + hwupload_cuda for others such as FFV1 -> {chosen_scale} -> libvmaf_cuda); "
             "upstream supports YUV420P and YUV444P16."
         )
         notes.append("10-bit 4:2:0 inputs are rejected with vmaf_cuda_pixel_format_unsupported unless conversion is explicitly authorized.")
@@ -266,9 +296,13 @@ class LibVmafCudaEvaluator(BaseVmafEvaluator):
 
     def evaluate(self, request: VmafRequest) -> VmafResult:
         self._conversion_notice = None
+        self._active_request = request
         if self._filter_help is None:
             self._filter_help = self.ffmpeg.filter_help(self.filter_name)
-        result = super().evaluate(request)
+        try:
+            result = super().evaluate(request)
+        finally:
+            self._active_request = None
         if self._conversion_notice:
             result.notes.append(self._conversion_notice)
         return result

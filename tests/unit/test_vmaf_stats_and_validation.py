@@ -29,6 +29,9 @@ def _video(
     color_transfer: str | None = "bt709",
     color_primaries: str | None = "bt709",
     color_space: str | None = "bt709",
+    codec_name: str = "hevc",
+    start_time: float | None = None,
+    time_base: str | None = None,
 ) -> MediaInfo:
     return MediaInfo(
         path="x.mkv",
@@ -36,7 +39,7 @@ def _video(
         video_streams=[
             VideoStream(
                 index=0,
-                codec_name="hevc",
+                codec_name=codec_name,
                 width=width,
                 height=height,
                 pix_fmt=pix_fmt,
@@ -45,6 +48,8 @@ def _video(
                 fps=fps,
                 duration=duration,
                 nb_frames=frames,
+                time_base=time_base,
+                start_time=start_time,
                 color_transfer=color_transfer,
                 color_primaries=color_primaries,
                 color_space=color_space,
@@ -233,6 +238,35 @@ def test_cuda_pixel_format_policy() -> None:
     assert cuda._conversion_notice is not None and "yuv420p10le" in cuda._conversion_notice
 
 
+def test_validate_input_pair_pts_start_and_time_base() -> None:
+    evaluator = _StubEvaluator(backend="cpu")
+    # 起点/时间基一致（或缺失）通过
+    evaluator.validate_input_pair(
+        _video(start_time=0.0, time_base="1/1000"),
+        _video(start_time=0.0, time_base="1/1000"),
+    )
+    evaluator.validate_input_pair(_video(start_time=None, time_base=None), _video())
+    # 半帧以内（30fps 下 1/60s）的 PTS 起点取整误差允许通过
+    evaluator.validate_input_pair(
+        _video(start_time=0.010, time_base="1/1000"),
+        _video(start_time=0.0, time_base="1/1000"),
+    )
+    with pytest.raises(EvaluatorError) as exc:
+        evaluator.validate_input_pair(
+            _video(start_time=1.0 / 30.0, time_base="1/1000"),
+            _video(start_time=0.0, time_base="1/1000"),
+        )
+    assert exc.value.code == "vmaf_timeline_mismatch"
+    assert "PTS 起点不一致" in exc.value.message
+    with pytest.raises(EvaluatorError) as tb_exc:
+        evaluator.validate_input_pair(
+            _video(start_time=0.0, time_base="1/90000"),
+            _video(start_time=0.0, time_base="1/1000"),
+        )
+    assert tb_exc.value.code == "vmaf_timeline_mismatch"
+    assert "时间基不一致" in tb_exc.value.message
+
+
 def test_validate_input_pair_color_metadata_mismatch() -> None:
     evaluator = _StubEvaluator("cpu")
     with pytest.raises(EvaluatorError) as excinfo:
@@ -418,3 +452,73 @@ def test_cuda_acceleration_options_control_decode_and_scale_filters() -> None:
     assert sw_graph.count("hwupload_cuda") == 2
     assert "scale_cuda=format=yuv420p" in sw_graph
     assert sw_decode.decoder_name() == "software decode + hwupload_cuda"
+
+
+def test_cuda_per_input_decode_chain_handles_ffv1_reference() -> None:
+    from avenc.evaluators.base import VmafRequest
+
+    class _FakeFFmpeg:
+        def list_filters(self) -> dict[str, str]:
+            return {"scale_cuda": ""}
+
+    def _make() -> LibVmafCudaEvaluator:
+        evaluator = LibVmafCudaEvaluator.__new__(LibVmafCudaEvaluator)
+        evaluator.ffmpeg = _FakeFFmpeg()  # type: ignore[assignment]
+        evaluator._scale_filter = "scale_cuda"
+        evaluator._filter_help = None
+        evaluator._active_request = None
+        evaluator.use_nvdec = True
+        evaluator.use_scale_cuda = True
+        evaluator.scale_npp = "auto"
+        return evaluator
+
+    request = VmafRequest(
+        reference_path="ref.mkv",
+        distorted_path="dist.mkv",
+        log_path="log.json",
+        model="version=vmaf_v0.6.1",
+        n_subsample=2,
+        reference_info=_video(codec_name="ffv1"),
+        distorted_info=_video(codec_name="hevc"),
+    )
+    evaluator = _make()
+    args = evaluator.build_input_args(request)
+    # 失真输入（HEVC）走 NVDEC，参考输入（FFV1）不加 hwaccel，由滤镜图软件解码上传
+    assert args == [
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda",
+        "-i",
+        "dist.mkv",
+        "-i",
+        "ref.mkv",
+    ]
+    graph = evaluator.build_filtergraph(request, "vmaf_log.json")
+    assert "[0:v]setpts=PTS-STARTPTS,scale_cuda=format=yuv420p[d]" in graph
+    assert "[1:v]setpts=PTS-STARTPTS,hwupload_cuda,scale_cuda=format=yuv420p[r]" in graph
+    assert evaluator._decode_summary(request) == (
+        "mixed (distorted: nvdec; reference: software decode + hwupload_cuda)"
+    )
+
+    # 两个输入都是 FFV1（如验证阶段）：都不使用 hwaccel，均走 hwupload_cuda
+    ffv1_request = request.model_copy(
+        update={
+            "distorted_info": _video(codec_name="ffv1"),
+            "reference_info": _video(codec_name="ffv1"),
+        }
+    )
+    assert evaluator.build_input_args(ffv1_request) == ["-i", "dist.mkv", "-i", "ref.mkv"]
+    ffv1_graph = evaluator.build_filtergraph(ffv1_request, "vmaf_log.json")
+    assert ffv1_graph.count("hwupload_cuda") == 2
+
+    # 两个输入都是 NVDEC 支持的 codec：保持原有 NVDEC 路径
+    hevc_request = request.model_copy(
+        update={
+            "distorted_info": _video(codec_name="av1"),
+            "reference_info": _video(codec_name="h264"),
+        }
+    )
+    hevc_args = evaluator.build_input_args(hevc_request)
+    assert hevc_args.count("-hwaccel") == 2
+    assert "hwupload_cuda" not in evaluator.build_filtergraph(hevc_request, "vmaf_log.json")

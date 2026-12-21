@@ -50,7 +50,9 @@ def scan_inputs(
             excluded.add(str(candidate.resolve()).lower())
         except OSError:
             excluded.add(str(candidate).lower())
-    excluded_names = {"state", "temp", "reports", "logs", "__pycache__", ".git"}
+    # 只跳过明确的缓存/隐藏目录；路径型排除（数据目录、输出目录）由 exclude_dirs 处理，
+    # 不能按通用名称跳过用户素材目录（例如用户自己的 temp/reports/state/logs 子目录）。
+    excluded_names = {"__pycache__"}
     results: list[Path] = []
     iterator = root.rglob("*") if recursive else root.glob("*")
     for path in iterator:

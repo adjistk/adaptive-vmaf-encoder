@@ -35,6 +35,8 @@ python -m pip install -e ".[dev]"
 avenc --help
 ```
 
+可复现依赖：仓库提供 `uv.lock`，安装 [uv](https://docs.astral.sh/uv/) 后可执行 `uv sync --extra dev` 精确还原开发环境（`uv.lock` 同时包含 Windows 与 macOS 解析结果）。
+
 如 FFmpeg 不在 PATH：设置环境变量 `AVENC_FFMPEG` 与 `AVENC_FFPROBE` 为可执行文件绝对路径。
 
 ## 快速开始
@@ -187,7 +189,7 @@ avenc anomalies --export reports/anomalies.csv
 - **不支持/能力（4）**：`unsupported_platform`、`encoder_unavailable`、`encoder_unsupported`、`nvidia_gpu_unavailable`、`encoder_preflight_failed`、`nvenc_option_unsupported`、`nvenc_preset_unsupported`、`nvenc_smoke_test_failed`、`videotoolbox_unavailable`、`videotoolbox_quality_mode_unavailable`、`videotoolbox_smoke_test_failed`、`not_apple_silicon`、`pixel_format_unsupported`、`vmaf_cpu_unavailable`、`vmaf_cuda_unavailable`、`vmaf_cuda_pixel_format_unsupported`、`vmaf_pixel_format_mismatch`、`vmaf_duration_mismatch`、`vmaf_pixel_format_unsupported`、`vmaf_option_unsupported`、`vmaf_smoke_test_failed`、`vmaf_conversion_not_authorized`。
 - **输入/输出（1/5）**：`input_missing`、`input_invalid`、`no_video_stream`、`ffprobe_failed`、`stream_copy_incompatible`、`container_incompatible`、`dolby_vision_unsupported`（5）；`output_missing`、`output_empty`、`output_not_probed`、`output_validation_failed`、`output_codec_mismatch`、`output_dimension_mismatch`、`output_duration_mismatch`、`output_stream_missing`、`decode_check_failed`、`color_metadata_changed`、`disk_space_insufficient`（1）。
 - **VMAF/搜索（1/4/6/7）**：`vmaf_failed`、`vmaf_json_invalid`、`vmaf_no_frames`、`search_failed`、`no_candidates`（1）；`vmaf_timeline_mismatch`、`vmaf_frame_count_mismatch`（1）；`quality_target_unreachable`（6）；`search_unstable`（7）。
-- **任务/存储/控制流（1/5/8）**：`task_not_found`（5）；`task_already_running`、`lock_timeout`、`task_schema_unsupported`、`task_state_invalid`、`state_write_failed`、`event_log_failed`、`cache_invalid`、`cancelled`（1）；`interrupted`（8）。
+- **任务/存储/控制流（1/5/8）**：`task_not_found`（5）；`task_already_running`、`lock_timeout`、`task_schema_unsupported`、`task_state_invalid`、`internal_error`、`state_write_failed`、`event_log_failed`、`cache_invalid`、`cancelled`（1）；`interrupted`（8）。
 
 ## 故障排查建议
 

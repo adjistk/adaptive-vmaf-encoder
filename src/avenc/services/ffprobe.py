@@ -72,6 +72,34 @@ def _detect_dolby_vision(stream_raw: dict[str, Any]) -> bool:
     return codec_tag in {"dvh1", "dvhe", "dva1", "dvav"}
 
 
+def _normalize_rotation(value: float) -> float:
+    normalized = value % 360.0
+    if normalized >= 180.0:
+        normalized -= 360.0
+    normalized = round(normalized, 3)
+    return 0.0 if normalized == 0 else normalized
+
+
+def _detect_rotation(stream_raw: dict[str, Any]) -> float:
+    """解析 Display Matrix / 旧式 rotate tag 的旋转角度（度）。"""
+    for item in stream_raw.get("side_data_list", []) or []:
+        if not isinstance(item, dict):
+            continue
+        rotation = item.get("rotation")
+        if rotation is not None:
+            try:
+                return _normalize_rotation(float(rotation))
+            except (TypeError, ValueError):
+                continue
+    tags = _tags(stream_raw.get("tags"))
+    if "rotate" in tags:
+        try:
+            return _normalize_rotation(float(tags["rotate"]))
+        except (TypeError, ValueError):
+            pass
+    return 0.0
+
+
 def _parse_video_stream(raw: dict[str, Any]) -> VideoStream:
     disposition = raw.get("disposition") or {}
     attached_pic = bool(disposition.get("attached_pic", 0))
@@ -117,6 +145,7 @@ def _parse_video_stream(raw: dict[str, Any]) -> VideoStream:
         variable_frame_rate=variable,
         is_hdr=bool(transfer_str and transfer_str.lower() in HDR_TRANSFERS),
         dolby_vision=_detect_dolby_vision(raw),
+        rotation=_detect_rotation(raw),
         tags=_tags(raw.get("tags")),
     )
 

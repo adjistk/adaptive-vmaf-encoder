@@ -298,6 +298,40 @@ def test_validate_output_info_detects_mismatches() -> None:
     assert not checks.codec_match and not checks.stream_counts_ok
 
 
+def test_validate_output_info_accepts_autorotated_output_for_rotated_input() -> None:
+    """输入带 90° 旋转元数据，输出已自动旋转为有效显示尺寸时应通过校验。"""
+    info = _media()
+    video = info.primary_video
+    assert video is not None
+    video.width = 160
+    video.height = 120
+    video.rotation = 90.0
+    policy = build_stream_policy(info, infer_container(Path("out.mkv")), default_config())
+    rotated_output = _output_matching(width=120, height=160)
+    checks = validate_output_info(
+        info,
+        rotated_output,
+        expected_codec="hevc",
+        policy=policy,
+        container=infer_container(Path("out.mkv")),
+    )
+    assert checks.dimensions_match
+    assert checks.display_width_match
+    assert checks.failures == []
+
+    # 输出仍保持未旋转编码尺寸（旧 bug 行为）必须被判定为尺寸不一致
+    unrotated_output = _output_matching(width=160, height=120)
+    bad_checks = validate_output_info(
+        info,
+        unrotated_output,
+        expected_codec="hevc",
+        policy=policy,
+        container=infer_container(Path("out.mkv")),
+    )
+    assert not bad_checks.dimensions_match
+    assert any(f["code"] == "output_dimension_mismatch" for f in bad_checks.failures)
+
+
 def test_commit_output_no_overwrite_preserves_existing(tmp_path: Path) -> None:
     temp = tmp_path / "movie.partial.t.mkv"
     final = tmp_path / "movie.mkv"

@@ -20,6 +20,7 @@
 | `vfr_h264.mp4` | VFR 输入 | MP4 / 5.900s | h264, yuv420p, 160x120, 15/1 fps（avg 1800/179） | 无 | 76365 | `8159b2d12d00fd2dbb26c467ec4c10bb00b2f1ee47784ec782c868ffd3bd855b` |
 | `多音轨 字幕 章节.mkv` | 多音轨 + 字幕 + 章节 + metadata + 文件名含中文/空格 | Matroska / 4.021s | h264, yuv420p, 160x120, 30/1 fps | AAC eng；AAC chi；subrip eng；2 个章节；`title=AVENC Multi-stream 多音轨 测试` | 207607 | `5733a13f6f75807545f7ae7cbc4534b183372db05ddcb2a04a7a3850a95833a2` |
 | `short_2s.mp4` | 短于默认抽样窗口（<5s） | MP4 / 2.000s | h264, yuv420p, 160x120, 30/1 fps | AAC und | 77164 | `6a7c03ab9e1342781a541e3a169c0f5dc697508ae7f4094bd02012c3566167e5` |
+| `rotated_90_h264.mp4` | 带 90° 旋转元数据（Display Matrix），验证全流程自动旋转与有效分辨率校验 | MP4 / 3.000s | h264, yuv420p, 320x240（有效显示 240x320）, 30/1 fps | 无 | 141572 | `41608fdc047410f4d0e2cda18bcc2872ac7a2ca4efa97d1f3eafb3547dcdd67e` |
 | `incompatible_bgr24.avi` | 不支持像素格式（VMAF 明确拒绝） | AVI / 2.000s | rawvideo, bgr24, 64x64, 30/1 fps | 无 | 744482 | `8ca929fc097f5bb9780339ada3a064192d47326c12e7689257f7ec7a7350e5d0` |
 | `corrupt_not_media.mkv` | 探测 / 解码失败（非媒体内容） | 非媒体 / — / — | — | — | 392 | `5ef33da35ffdf1614fac3e5572fd7979a6ca7c6450391a42d04eebea3abcc3ee` |
 | `truncated_decode_fail.mkv` | 解码失败（合法 Matroska 被截断） | Matroska / 3.000s | h264, yuv420p, 160x120, 30/1 fps | 无 | 7148 | `43412f295e0fd5af262967bf19dc12e1581224489653600e6a43315cf547d09e` |

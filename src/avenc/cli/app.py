@@ -19,7 +19,7 @@ from avenc.cli.commands import (
     task_app,
     version_command,
 )
-from avenc.errors import EXIT_OK, AvencError
+from avenc.errors import EXIT_FAILURE, EXIT_OK, AvencError
 
 app = typer.Typer(
     name="avenc",
@@ -70,6 +70,9 @@ def main(argv: list[str] | None = None) -> None:
     except AvencError as exc:  # 兜底：命令内部未捕获的 AvencError
         typer.echo(f"[{exc.code}] {exc.message}", err=True)
         raise typer.Exit(code=exc.exit_code) from exc
+    except Exception as exc:  # noqa: BLE001 - 兜底未知异常，避免向用户泄露 traceback
+        typer.echo(f"[internal_error] {type(exc).__name__}: {exc}", err=True)
+        raise typer.Exit(code=EXIT_FAILURE) from exc
 
 
 if __name__ == "__main__":

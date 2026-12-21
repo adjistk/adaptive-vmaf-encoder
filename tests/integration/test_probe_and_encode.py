@@ -105,6 +105,44 @@ def test_encode_single_file_preserves_streams_and_input(
     assert payload["task"]["sample_proxy_note"]
 
 
+def test_encode_rotated_video_bakes_orientation_consistently(
+    tmp_path: Path,
+    platform_encoder: str,
+    platform_vmaf_backend: str,
+    ffprobe_bin: str,
+) -> None:
+    """带旋转元数据的输入：全流程统一自动旋转，输出有效分辨率与输入一致且不带旋转标记。"""
+    asset = Path(__file__).resolve().parents[1] / "assets" / "media" / "rotated_90_h264.mp4"
+    input_path = tmp_path / "in" / asset.name
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(asset, input_path)
+    hash_before = _sha256(input_path)
+    output_dir = tmp_path / "out"
+    data_dir = tmp_path / "data"
+    result = runner.invoke(
+        app,
+        _encode_args(data_dir, input_path, output_dir, platform_encoder, platform_vmaf_backend),
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["ok"] is True
+    assert payload["status"] == "completed_with_warnings"
+    assert payload["record"]["output_validation"]["checks"]["failures"] == []
+    assert _sha256(input_path) == hash_before
+
+    probe = FFprobeService(ProcessRunner(), executable=ffprobe_bin)
+    in_info = probe.probe(input_path)
+    out_info = probe.probe(Path(payload["task"]["output_path"]))
+    in_video = in_info.primary_video
+    out_video = out_info.primary_video
+    assert in_video is not None and out_video is not None
+    assert abs(in_video.rotation) == pytest.approx(90.0)
+    assert out_video.rotation == 0.0
+    assert in_video.effective_resolution() == (240, 320)
+    assert out_video.effective_resolution() == (240, 320)
+    assert (out_video.width, out_video.height) == (240, 320)
+
+
 def test_existing_output_not_overwritten_by_default(
     tmp_path: Path,
     sample_av_video: Path,

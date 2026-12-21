@@ -157,6 +157,10 @@ ERROR_REGISTRY: dict[str, ErrorInfo] = {
     "lock_timeout": ErrorInfo(EXIT_FAILURE, "获取文件锁超时；稍后重试或检查是否有残留进程。"),
     "task_schema_unsupported": ErrorInfo(EXIT_FAILURE, "任务状态文件 schema 版本不受支持，不会静默重置；请升级程序或备份后处理。"),
     "task_state_invalid": ErrorInfo(EXIT_FAILURE, "任务状态转换非法，状态文件可能被外部修改。"),
+    "internal_error": ErrorInfo(
+        EXIT_FAILURE,
+        "任务执行遇到未预期内部错误；查看 logs 目录中的 internal_error_<task_id>.log 后重试或反馈问题。",
+    ),
     "state_write_failed": ErrorInfo(EXIT_FAILURE, "任务状态写入失败；检查磁盘空间与目录权限。"),
     "event_log_failed": ErrorInfo(EXIT_FAILURE, "事件日志写入失败；检查 state/events 目录权限与磁盘空间。"),
     "cache_invalid": ErrorInfo(EXIT_FAILURE, "缓存文件损坏或字段不完整，已忽略并重新计算。"),

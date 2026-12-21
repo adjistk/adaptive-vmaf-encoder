@@ -180,6 +180,30 @@ def test_summary_and_anomaly_rows_include_required_fields(tmp_path: Path) -> Non
         assert field in SUMMARY_CSV_FIELDS
 
 
+def test_quality_satisfied_follows_conservative_verification_policy() -> None:
+    def _record(verification: dict | None, expanded: dict | None, **stats: object) -> TaskRecord:
+        return TaskRecord(
+            task_id="t_sat",
+            status=TaskStatus.COMPLETED_WITH_WARNINGS,
+            encoder="hevc_nvenc",
+            verification_result=verification,
+            expanded_result=expanded,
+            stats=dict(stats),
+        )
+
+    # 验证失败 + 扩大抽样通过：仍不满足（不得把失败改判为通过）
+    assert build_summary_row(_record({"passed": False}, {"passed": True})).quality_satisfied is False
+    # 验证通过且无扩大抽样：满足
+    assert build_summary_row(_record({"passed": True}, None)).quality_satisfied is True
+    # 验证通过但扩大抽样失败：不满足
+    assert build_summary_row(_record({"passed": True}, {"passed": False})).quality_satisfied is False
+    # 降级 best-effort：即使验证通过也标记不满足
+    degraded = _record({"passed": True}, None, degraded_best_effort=True)
+    assert build_summary_row(degraded).quality_satisfied is False
+    # 没有验证结果（如短视频跳过验证）：未知
+    assert build_summary_row(_record(None, None)).quality_satisfied is None
+
+
 def test_task_report_json_contains_anomalies_and_summary(tmp_path: Path) -> None:
     from avenc.core.reports import write_task_reports
     from avenc.paths import AppPaths

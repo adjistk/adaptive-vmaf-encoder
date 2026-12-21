@@ -65,6 +65,17 @@ def test_fixed_assets_probe_properties(ffmpeg_bin: str, ffprobe_bin: str) -> Non
     assert checks and not all(check.ok for check in checks)
 
 
+def test_rotated_asset_reports_display_rotation(ffprobe_bin: str) -> None:
+    probe = FFprobeService(ProcessRunner(), executable=ffprobe_bin)
+    info = probe.probe(ASSET_DIR / "rotated_90_h264.mp4")
+    video = info.primary_video
+    assert video is not None
+    assert abs(video.rotation) == pytest.approx(90.0)
+    assert (video.width, video.height) == (320, 240)
+    assert video.effective_resolution() == (240, 320)
+    assert video.effective_display_width() == 240
+
+
 def test_cpu_vmaf_rejects_fixed_incompatible_asset(
     ffmpeg_bin: str, ffprobe_bin: str
 ) -> None:

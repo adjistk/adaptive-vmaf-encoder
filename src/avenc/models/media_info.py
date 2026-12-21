@@ -104,6 +104,7 @@ class VideoStream(BaseModel):
     variable_frame_rate: bool = False
     is_hdr: bool = False
     dolby_vision: bool = False
+    rotation: float = 0.0
     tags: dict[str, str] = Field(default_factory=dict)
 
     @property
@@ -140,6 +141,23 @@ class VideoStream(BaseModel):
         except (ValueError, ZeroDivisionError):
             return self.width
         return int(round(self.width * sar))
+
+    @property
+    def quarter_turn(self) -> bool:
+        """旋转元数据是否为 90°/270°（宽高对调）。"""
+        return int(round(abs(self.rotation))) % 180 == 90
+
+    def effective_resolution(self) -> tuple[int, int]:
+        """应用旋转元数据后的有效显示分辨率（宽, 高）。"""
+        if self.quarter_turn:
+            return (self.height, self.width)
+        return (self.width, self.height)
+
+    def effective_display_width(self) -> int:
+        """应用旋转元数据后的有效显示宽度。"""
+        if self.quarter_turn:
+            return self.height
+        return self.display_width()
 
 
 class AudioStream(BaseModel):

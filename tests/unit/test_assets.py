@@ -27,6 +27,7 @@ def test_asset_manifest_and_hashes() -> None:
         "vfr_h264.mp4",
         "多音轨 字幕 章节.mkv",
         "short_2s.mp4",
+        "rotated_90_h264.mp4",
         "incompatible_bgr24.avi",
         "corrupt_not_media.mkv",
         "truncated_decode_fail.mkv",

@@ -56,16 +56,21 @@ def _coverage_text(plan_info: dict[str, Any] | None, total_duration: float) -> s
 
 
 def _satisfied(record: TaskRecord) -> bool | None:
+    """与编排器一致的保守口径：独立验证不通过即不满足；扩大抽样不能把失败改判为通过。"""
     if record.status not in (
         TaskStatus.COMPLETED,
         TaskStatus.COMPLETED_WITH_WARNINGS,
     ):
         return None
+    if record.stats.get("degraded_best_effort"):
+        return False
+    if not record.verification_result:
+        return None
+    if not record.verification_result.get("passed"):
+        return False
     if record.expanded_result:
         return bool(record.expanded_result.get("passed"))
-    if record.verification_result:
-        return bool(record.verification_result.get("passed"))
-    return None
+    return True
 
 
 def build_summary_row(record: TaskRecord) -> SummaryRow:

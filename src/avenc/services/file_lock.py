@@ -186,16 +186,12 @@ def read_lock_metadata(path: Path) -> dict[str, Any] | None:
 
 
 def is_lock_held(path: Path) -> bool:
-    """探测锁文件当前是否被其他进程持有（不破坏已有锁）。"""
+    """探测锁文件当前是否被其他进程持有（不破坏已有锁，也不删除锁文件避免竞态）。"""
     if not path.exists():
         return False
     lock = FileLock(path)
     if lock.try_acquire():
         lock.release()
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
         return False
     return True
 

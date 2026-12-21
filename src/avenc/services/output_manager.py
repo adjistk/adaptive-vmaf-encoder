@@ -437,7 +437,9 @@ def build_full_encode_command(
     ]
     if timeout_progress:
         args += ["-progress", "pipe:1"]
-    args += ["-noautorotate", "-i", str(input_path)]
+    # 与参考/样本提取保持一致：全流程统一自动旋转（见 build_sample_encode_command /
+    # build_reference_extract_command 均未禁用 autorotate）。
+    args += ["-i", str(input_path)]
     args += policy.map_args
     args += video_args
     args += policy.codec_args
@@ -529,20 +531,33 @@ def validate_output_info(
                 "message": f"输出视频编码 {out_v.codec_name} 与请求的 {expected_codec} 不一致",
             }
         )
-    checks.dimensions_match = (out_v.width, out_v.height) == (in_v.width, in_v.height)
+    in_effective = in_v.effective_resolution()
+    out_effective = out_v.effective_resolution()
+    checks.dimensions_match = out_effective == in_effective
     if not checks.dimensions_match:
         checks.failures.append(
             {
                 "code": "output_dimension_mismatch",
-                "message": f"输出分辨率 {out_v.width}x{out_v.height} 与输入 {in_v.width}x{in_v.height} 不一致",
+                "message": (
+                    f"输出有效分辨率 {out_effective[0]}x{out_effective[1]} 与输入 "
+                    f"{in_effective[0]}x{in_effective[1]} 不一致"
+                    + (
+                        f"（输入编码尺寸 {in_v.width}x{in_v.height}，旋转 {in_v.rotation:g}°）"
+                        if in_v.rotation
+                        else ""
+                    )
+                ),
             }
         )
-    checks.display_width_match = out_v.display_width() == in_v.display_width()
+    checks.display_width_match = out_v.effective_display_width() == in_v.effective_display_width()
     if not checks.display_width_match:
         checks.failures.append(
             {
                 "code": "output_dimension_mismatch",
-                "message": f"输出显示宽度 {out_v.display_width()} 与输入 {in_v.display_width()} 不一致",
+                "message": (
+                    f"输出有效显示宽度 {out_v.effective_display_width()} 与输入 "
+                    f"{in_v.effective_display_width()} 不一致"
+                ),
             }
         )
     checks.bit_depth_match = out_v.bit_depth == in_v.bit_depth
@@ -741,6 +756,15 @@ def commit_output(temp_path: Path, final_path: Path, *, overwrite: bool, task_id
         "final_path": str(final_path),
         "replaced_existing": backup is not None,
     }
+
+
+def restore_backup_output(backup_path: Path, final_path: Path) -> bool:
+    """将覆盖备份恢复为正式输出（用于提交中断后的恢复）。返回是否执行了恢复。"""
+    if not backup_path.exists():
+        return False
+    final_path.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(backup_path, final_path)
+    return True
 
 
 def isolate_temp_file(temp_path: Path, task_id: str, keep: bool) -> str | None:

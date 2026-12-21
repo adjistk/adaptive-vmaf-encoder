@@ -50,6 +50,11 @@ ASSETS: list[dict[str, str]] = [
         "description": "2 秒视频（短于默认 5 秒抽样窗口），H.264 + AAC。",
     },
     {
+        "file": "rotated_90_h264.mp4",
+        "kind": "rotated metadata input (display matrix 90 degrees)",
+        "description": "带 Display Matrix 旋转 90° 元数据的 H.264 MP4（编码尺寸 320x240，有效显示 240x320），用于验证全流程自动旋转与有效分辨率校验。",
+    },
+    {
         "file": "incompatible_bgr24.avi",
         "kind": "unsupported pixel format input",
         "description": "bgr24 rawvideo 输入，用于验证 VMAF 像素格式不兼容时明确拒绝而非自动降位深/转换。",
@@ -338,6 +343,41 @@ def generate(ffmpeg: str, ffprobe: str, out_dir: Path) -> None:
             str(out_dir / "incompatible_bgr24.avi"),
         ]
     )
+    tmp_rotate_source = out_dir / "_rotate_source.mp4"
+    _run(
+        [
+            *base,
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=3",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(tmp_rotate_source),
+        ]
+    )
+    _run(
+        [
+            *base,
+            "-display_rotation",
+            "90",
+            "-i",
+            str(tmp_rotate_source),
+            "-c",
+            "copy",
+            str(out_dir / "rotated_90_h264.mp4"),
+        ]
+    )
+    tmp_rotate_source.unlink(missing_ok=True)
     (out_dir / "corrupt_not_media.mkv").write_bytes(b"AVENC corrupt test asset: not a valid media file\n" * 8)
     tmp_decodable = out_dir / "_truncate_source.mkv"
     _run(

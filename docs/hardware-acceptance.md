@@ -21,7 +21,7 @@
 | Windows + NVIDIA：AV1 NVENC 编码 | **PASS** | `av1_nvenc.available=true`，smoke test 与适配器真实输出测试通过（`codec_name=av1`） |
 | Windows + NVIDIA：NVDEC / CUDA HW 能力检测 | **PASS** | `cuda.cuda_hwaccel=true`，检测到 `hevc_cuvid` / `av1_cuvid` / `h264_cuvid`，`nvdec_available=true` |
 | Windows + NVIDIA：`scale_cuda` 能力检测 | **PASS**（检测通过；P1 可选路径，未作为默认必需依赖） | `cuda.scale_cuda_available=true`；`scale_npp_available=false` 已如实报告 |
-| Windows + NVIDIA：CUDA VMAF（`libvmaf_cuda`） | **not_run** | 当前 FFmpeg 构建不包含 `libvmaf_cuda` 滤镜。`avenc doctor` 明确报告 `cuda` 后端不可用（`vmaf_cuda_unavailable`）并返回部分支持退出码 10；未静默回退。CUDA VMAF 代码路径与硬件测试入口见 `tests/hardware/test_cuda_vmaf.py`，可在带 `libvmaf_cuda` 的 FFmpeg 构建上运行 |
+| Windows + NVIDIA：CUDA VMAF（`libvmaf_cuda`） | **not_run**（代码已修正 FFV1 参考样本兼容路径，待带 `libvmaf_cuda` 的 FFmpeg 实机复验） | 当前 FFmpeg 构建不包含 `libvmaf_cuda` 滤镜。`avenc doctor` 明确报告 `cuda` 后端不可用（`vmaf_cuda_unavailable`）并返回部分支持退出码 10；未静默回退。CUDA 评估器现按每个输入的实际 codec 选择解码链：NVDEC 支持的 codec 走 `-hwaccel cuda`，FFV1 等 NVDEC 不支持的参考样本走软件解码 + `hwupload_cuda` 进入 CUDA frames（本机已用 FFmpeg 实测该滤镜图可用）。硬件测试入口 `tests/hardware/test_cuda_vmaf.py` 新增 `test_cuda_vmaf_ffv1_reference_uses_software_upload`，在带 `libvmaf_cuda` 的构建上同时验证 smoke 与真实 FFV1 参考路径 |
 | Windows + NVIDIA：CPU libvmaf 显式后端 | **PASS** | 使用 `--vmaf-backend cpu` 显式指定（非静默切换）；`tests/integration/test_vmaf_cpu.py` 真实 `libvmaf` 测试（`n_subsample=1/2`、逐帧 JSON、时间轴/像素格式拒绝）通过；全部端到端集成测试基于该后端 |
 | Windows + NVIDIA：GPU 设备锁与显存并发控制（单卡单槽） | **PASS** | `tests/hardware/test_nvenc.py::test_gpu_device_lock_serializes_tasks` 验证第二个任务被阻塞、取消时返回 `interrupted` |
 | Windows：仅有 HEVC NVENC、不支持 AV1 的 GPU | **not_run** | 当前机器同时支持 HEVC 与 AV1；能力检测与报告逻辑已实现（不可用编码器必须给出结构化原因），但未在真实老卡上验证 |
@@ -39,7 +39,7 @@ python -m pytest                        # 单元 + 集成 + 硬件入口
 ```
 
 - 单元测试：全部通过（覆盖模型/配置/路径、进程管理、FFmpeg 解析、输出校验与流策略、抽样统计、VMAF 统计与校验、搜索、缓存、任务状态、存储/锁、CLI、报告、固定素材清单）。
-- 集成测试（真实 FFmpeg/FFprobe，本机 RTX 4070 SUPER）：进程层（非零退出、超时、取消）、探测、真实 NVENC 编码（含流保留/原子输出/不覆盖保护/dry-run）、CPU VMAF、独立验证与扩大抽样、阶段中断恢复（探测/抽样/搜索/编码/验证）、任务锁并发拒绝、批处理失败隔离与输出目录排除、固定素材属性与不兼容输入拒绝，全部通过。
+- 集成测试（真实 FFmpeg/FFprobe，本机 RTX 4070 SUPER）：进程层（非零退出、超时、取消）、探测、真实 NVENC 编码（含流保留/原子输出/不覆盖保护/dry-run、旋转元数据输入全流程自动旋转）、CPU VMAF、独立验证与扩大抽样、阶段中断恢复（探测/抽样/搜索/编码/验证、覆盖提交备份恢复、未预期异常落 FAILED 与报告）、任务锁并发拒绝、批处理失败隔离与输出目录排除、固定素材属性与不兼容输入拒绝，全部通过。
 - 硬件测试：Windows NVIDIA 用例通过（HEVC/AV1 NVENC smoke、真实输出、GPU 设备锁）；CUDA VMAF 与 VideoToolbox 用例因本机能力/平台缺失按规则 `skip`（记录为 `not_run`）。
 - 示例输出见 [docs/examples/](examples/README.md)。
 

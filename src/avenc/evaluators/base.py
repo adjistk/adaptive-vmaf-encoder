@@ -24,6 +24,21 @@ from avenc.services.process_runner import ProcessRunner
 PTS_NORMALIZATION_DESC = "setpts=PTS-STARTPTS applied to both reference and distorted inputs before libvmaf"
 
 
+def _parse_time_base(value: str | None) -> float | None:
+    """解析 ffprobe time_base（如 "1/1000"）为秒数；缺失或非法返回 None。"""
+    if not value or "/" not in value:
+        return None
+    num_s, den_s = value.split("/", 1)
+    try:
+        num = int(num_s)
+        den = int(den_s)
+    except ValueError:
+        return None
+    if den == 0:
+        return None
+    return num / den
+
+
 class EvaluatorCapabilities(BaseModel):
     backend: VmafBackend
     name: str
@@ -185,6 +200,37 @@ class BaseVmafEvaluator:
                     f"帧率不一致：失真 {dist_video.fps:.4f} fps，参考 {ref_video.fps:.4f} fps",
                     details={"distorted_fps": dist_video.fps, "reference_fps": ref_video.fps},
                 )
+        fps = ref_video.fps if ref_video.fps > 0 else (dist_video.fps if dist_video.fps > 0 else 30.0)
+        # PTS 起点：允许半帧以内的封装/取整误差，超过则说明两个输入时间轴未对齐
+        if dist_video.start_time is not None and ref_video.start_time is not None:
+            start_tolerance = max(0.001, 0.5 / fps)
+            start_delta = abs(dist_video.start_time - ref_video.start_time)
+            if start_delta > start_tolerance:
+                raise EvaluatorError(
+                    "vmaf_timeline_mismatch",
+                    f"PTS 起点不一致：失真 {dist_video.start_time:.3f}s，参考 {ref_video.start_time:.3f}s"
+                    f"（容差 {start_tolerance:.3f}s）",
+                    details={
+                        "distorted_start_time": dist_video.start_time,
+                        "reference_start_time": ref_video.start_time,
+                        "tolerance_seconds": start_tolerance,
+                    },
+                )
+        dist_time_base = _parse_time_base(dist_video.time_base)
+        ref_time_base = _parse_time_base(ref_video.time_base)
+        if (
+            dist_time_base is not None
+            and ref_time_base is not None
+            and not math.isclose(dist_time_base, ref_time_base, rel_tol=1e-6, abs_tol=1e-12)
+        ):
+            raise EvaluatorError(
+                "vmaf_timeline_mismatch",
+                f"时间基不一致：失真 {dist_video.time_base}，参考 {ref_video.time_base}",
+                details={
+                    "distorted_time_base": dist_video.time_base,
+                    "reference_time_base": ref_video.time_base,
+                },
+            )
         dist_frames = estimate_frame_count(distorted)
         ref_frames = estimate_frame_count(reference)
         if dist_frames is not None and ref_frames is not None and abs(dist_frames - ref_frames) > 1:
@@ -195,7 +241,6 @@ class BaseVmafEvaluator:
             )
         dist_dur = video_duration(distorted)
         ref_dur = video_duration(reference)
-        fps = ref_video.fps if ref_video.fps > 0 else 30.0
         tolerance = max(0.1, 1.5 / fps)
         if dist_dur > 0 and ref_dur > 0 and abs(dist_dur - ref_dur) > tolerance:
             raise EvaluatorError(
@@ -247,6 +292,9 @@ class BaseVmafEvaluator:
             raise EvaluatorError("vmaf_failed", f"失真视频不存在：{distorted_path}")
         ref_info = self._probe_if_needed(reference_path, request.reference_info)
         dist_info = self._probe_if_needed(distorted_path, request.distorted_info)
+        # 回填探测结果，供子类按输入实际 codec 选择解码链等下游逻辑使用
+        request.reference_info = ref_info
+        request.distorted_info = dist_info
         self.validate_input_pair(dist_info, ref_info)
         pix_fmt_cuda = self.validate_backend_pixel_format(dist_info, ref_info) if self.backend == "cuda" else None
 

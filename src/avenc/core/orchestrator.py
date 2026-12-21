@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+import traceback
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -75,6 +76,7 @@ from avenc.services.file_lock import (
 from avenc.services.fingerprint import canonical_digest, sha256_file, sha256_text
 from avenc.services.json_store import TaskStore
 from avenc.services.output_manager import (
+    backup_output_path,
     build_full_encode_command,
     build_sample_encode_command,
     check_disk_space,
@@ -82,6 +84,7 @@ from avenc.services.output_manager import (
     infer_container,
     isolate_temp_file,
     resolve_output_path,
+    restore_backup_output,
     run_decode_checks,
     temp_output_path,
     validate_output_info,
@@ -795,6 +798,8 @@ class TaskOrchestrator:
             self._handle_failure(record, cfg, AvencError("interrupted", "任务被用户中断（Ctrl+C）"))
         except AvencError as exc:
             self._handle_failure(record, cfg, exc)
+        except Exception as exc:  # noqa: BLE001 - 兜底未预期异常，避免任务停留在活跃状态且无报告
+            self._handle_unexpected_exception(record, cfg, exc)
 
     def _load_or_probe_for_resume(self, record: TaskRecord, cfg: AppConfig) -> MediaInfo | None:
         if record.input_info:
@@ -1232,6 +1237,7 @@ class TaskOrchestrator:
         record.stats["pending_commit"] = {
             "temp_path": str(temp_path),
             "final_path": str(final_path),
+            "backup_path": str(backup_output_path(final_path, record.task_id)),
             "overwrite": overwrite,
             "temp_size_bytes": temp_path.stat().st_size,
         }
@@ -1465,11 +1471,20 @@ class TaskOrchestrator:
         if error is not None:
             record.error = ErrorDetail(code=error.code, message=error.message, hint=error.hint)
         if record.status != status:
-            if not can_transition(record.status, status):
-                # 兜底：记录状态异常而不是丢弃失败信息
-                record.updated_at = utc_now()
-                record.phase = status.value
-                record.status = status
+            previous_status = record.status
+            if not can_transition(previous_status, status):
+                # 兜底：仍以 force 记录状态转换历史，不丢弃失败信息与审计轨迹
+                apply_transition(
+                    record,
+                    status,
+                    phase=status.value,
+                    reason=f"forced:{error.code if error else 'fallback'}",
+                    force=True,
+                )
+                record.warnings = _dedupe(
+                    record.warnings
+                    + [f"状态转换兜底：{previous_status.value} -> {status.value}"]
+                )
             else:
                 apply_transition(record, status, phase=status.value, reason=error.code if error else "completed")
         else:
@@ -1494,6 +1509,11 @@ class TaskOrchestrator:
             paths_written = write_task_reports(self.paths, record, list(cfg.storage.report_formats))
         except AvencError as exc:
             record.warnings = _dedupe(record.warnings + [f"报告写入失败：{exc.message}"])
+            return
+        except Exception as exc:  # noqa: BLE001 - 报告失败不能掩盖任务终态
+            record.warnings = _dedupe(
+                record.warnings + [f"报告写入发生未预期错误：{type(exc).__name__}: {exc}"]
+            )
             return
         if paths_written.get("report_path"):
             record.report_path = paths_written["report_path"]
@@ -1542,6 +1562,49 @@ class TaskOrchestrator:
                 pass
         self._finish_status(record, cfg, target, exc)
 
+    def _handle_unexpected_exception(
+        self, record: TaskRecord, cfg: AppConfig, exc: Exception
+    ) -> None:
+        """未预期异常兜底：写堆栈日志、事件，任务落 FAILED 并生成报告。"""
+        log_path: str | None = None
+        try:
+            internal_log = self.paths.logs_dir / f"internal_error_{record.task_id}.log"
+            internal_log.parent.mkdir(parents=True, exist_ok=True)
+            internal_log.write_text(
+                "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+                encoding="utf-8",
+            )
+            log_path = str(internal_log)
+        except OSError:
+            log_path = None
+        wrapped = AvencError(
+            "internal_error",
+            f"任务执行发生未预期内部错误：{type(exc).__name__}: {exc}",
+            details={"exception_type": type(exc).__name__, "log_path": log_path},
+        )
+        if log_path:
+            record.warnings = _dedupe(record.warnings + [f"内部错误堆栈已写入日志：{log_path}"])
+        self._emit(
+            record,
+            "internal_error",
+            exception_type=type(exc).__name__,
+            message=str(exc),
+            log_path=log_path,
+        )
+        try:
+            self._handle_failure(record, cfg, wrapped)
+        except Exception:  # noqa: BLE001 - 收尾再次失败时至少保存失败状态
+            try:
+                record.error = ErrorDetail(
+                    code=wrapped.code, message=wrapped.message, hint=wrapped.hint
+                )
+                record.status = TaskStatus.FAILED
+                record.phase = TaskStatus.FAILED.value
+                record.process = None
+                self._save(record)
+            except Exception:  # noqa: BLE001
+                pass
+
     # ------------------------------------------------------------------
     # 恢复逻辑
     # ------------------------------------------------------------------
@@ -1562,13 +1625,33 @@ class TaskOrchestrator:
             return
         temp_path = Path(str(pending.get("temp_path", "")))
         final_path = Path(str(pending.get("final_path", record.output_path)))
+        backup_value = pending.get("backup_path")
+        backup_path = (
+            Path(str(backup_value)) if backup_value else backup_output_path(final_path, record.task_id)
+        )
+        restored_backup = False
+        if backup_path.exists() and not final_path.exists():
+            # 崩溃发生在“旧输出改名备份”与“临时文件替换为正式文件”之间：先恢复旧输出
+            try:
+                restore_backup_output(backup_path, final_path)
+                restored_backup = True
+            except OSError as exc:
+                raise OutputError(
+                    "output_validation_failed",
+                    f"恢复时无法从覆盖备份恢复旧输出 {backup_path}：{exc}",
+                    details={"pending_commit": pending},
+                ) from exc
+            record.warnings = _dedupe(
+                record.warnings + [f"恢复时已从覆盖备份恢复旧输出：{backup_path.name}"]
+            )
+            self._emit(record, "recovery_backup_restored", backup=str(backup_path), final=str(final_path))
         if temp_path.exists():
             # 提交未完成：删除临时文件并重新编码（保证输出由本任务本次验证后产生）
             try:
                 temp_path.unlink()
             except OSError:
                 pass
-        elif final_path.exists() and final_path.stat().st_size > 0:
+        elif not restored_backup and final_path.exists() and final_path.stat().st_size > 0:
             # 原子 rename 已完成但状态未落盘：验证最终文件后接管为 encoded
             try:
                 out_info = self.ffprobe.probe(final_path)
@@ -1583,6 +1666,14 @@ class TaskOrchestrator:
                     record.stats.pop("pending_commit", None)
                     record.output_verified = True
                     record.temp_output = None
+                    if backup_path.exists():
+                        try:
+                            backup_path.unlink()
+                        except OSError:
+                            record.warnings = _dedupe(
+                                record.warnings
+                                + [f"提交已完成但旧输出备份未能删除：{backup_path}"]
+                            )
                     if "encoded" not in record.completed_phases:
                         record.completed_phases.append("encoded")
                     self._save(record)
@@ -1590,6 +1681,30 @@ class TaskOrchestrator:
                     return
             except AvencError:
                 pass
+            if backup_path.exists():
+                # 最终文件校验失败：恢复旧输出备份再报错，避免旧输出丢失
+                try:
+                    restore_backup_output(backup_path, final_path)
+                except OSError:
+                    pass
+                else:
+                    record.stats.pop("pending_commit", None)
+                    record.temp_output = None
+                    record.warnings = _dedupe(
+                        record.warnings + [f"恢复时最终文件校验失败，已恢复旧输出备份：{backup_path.name}"]
+                    )
+                    self._save(record)
+                    self._emit(
+                        record,
+                        "recovery_backup_restored",
+                        backup=str(backup_path),
+                        final=str(final_path),
+                    )
+                    raise OutputError(
+                        "output_validation_failed",
+                        f"恢复时发现未完成的提交且最终文件校验失败，已恢复旧输出备份：{final_path}",
+                        details={"pending_commit": pending, "restored_backup": True},
+                    )
             raise OutputError(
                 "output_validation_failed",
                 f"恢复时发现未完成的提交且最终文件校验失败：{final_path}",

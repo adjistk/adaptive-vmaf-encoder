@@ -65,6 +65,19 @@ def test_batch_scan_excludes_output_directory(
     default_found = manager.scan(input_dir)
     assert {p.name for p in default_found} == {"a.mkv", "b.mkv"}
 
+    # 用户素材目录即使名为 temp/reports/state/logs 也不应按通用名称被跳过
+    for sub in ("temp", "reports", "state", "logs", ".hidden"):
+        (input_dir / sub).mkdir()
+        (input_dir / sub / f"{sub}.mkv").write_bytes(b"x")
+    rescanned = manager.scan(input_dir, exclude_dirs=[output_dir])
+    assert {p.name for p in rescanned} == {
+        "a.mkv",
+        "temp.mkv",
+        "reports.mkv",
+        "state.mkv",
+        "logs.mkv",
+    }
+
 
 def test_batch_isolates_failures_and_excludes_output_dir(
     tmp_path: Path,

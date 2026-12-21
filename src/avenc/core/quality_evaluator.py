@@ -294,7 +294,7 @@ def evaluate_verification_samples(
         dist_clip = workspace / f"dist_{plan.kind}_{seg.index:03d}.mkv"
         _frames, _codec, dist_info = materializer.extract_clip(
             output_path,
-            0,
+            output_video.index,
             output_video.pix_fmt,
             seg.start,
             seg.duration,
