@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -195,6 +196,109 @@ def test_validate_input_pair_frame_count_mismatch() -> None:
     with pytest.raises(EvaluatorError) as excinfo:
         evaluator.validate_input_pair(_video(frames=150, duration=5.0), _video(frames=140, duration=5.0))
     assert excinfo.value.code == "vmaf_frame_count_mismatch"
+
+
+class _FakeCountProbe:
+    def __init__(
+        self,
+        packets: tuple[int | None, int | None] = (None, None),
+        frames: tuple[int | None, int | None] = (None, None),
+    ) -> None:
+        self.packets = packets
+        self.frames = frames
+        self.packet_calls = 0
+        self.frame_calls = 0
+
+    def count_video_packets(self, path: Path) -> int | None:
+        self.packet_calls += 1
+        return self.packets[0] if "ref" in path.name else self.packets[1]
+
+    def count_video_frames(self, path: Path) -> int | None:
+        self.frame_calls += 1
+        return self.frames[0] if "ref" in path.name else self.frames[1]
+
+
+def _scored_frames(count: int) -> list[FrameScore]:
+    return [FrameScore(frame_num=i, vmaf=95.0) for i in range(count)]
+
+
+def _tail_dist_info() -> MediaInfo:
+    """模拟 MKV 片尾片段：容器时长虚高（5.039s → 估算 151 帧），nb_frames 不可用。"""
+    info = _video(fps=29.97, frames=149, duration=5.039)
+    info.video_streams[0].nb_frames = None
+    return info
+
+
+def _make_count_evaluator(probe: _FakeCountProbe) -> _StubEvaluator:
+    evaluator = _StubEvaluator("cpu")
+    evaluator.ffprobe = probe  # type: ignore[assignment]
+    return evaluator
+
+
+def test_scored_frame_count_prefers_manifest_expected_without_fallback() -> None:
+    probe = _FakeCountProbe()
+    evaluator = _make_count_evaluator(probe)
+    evaluator._check_scored_frame_count(
+        _scored_frames(149),
+        _tail_dist_info(),
+        1,
+        149,
+        reference_path=Path("ref.mkv"),
+        distorted_path=Path("dist.mkv"),
+    )
+    assert probe.packet_calls == 0
+    assert probe.frame_calls == 0
+
+
+def test_scored_frame_count_falls_back_to_packet_counts() -> None:
+    probe = _FakeCountProbe(packets=(149, 149), frames=(0, 0))
+    evaluator = _make_count_evaluator(probe)
+    evaluator._check_scored_frame_count(
+        _scored_frames(149),
+        _tail_dist_info(),
+        1,
+        None,
+        reference_path=Path("ref.mkv"),
+        distorted_path=Path("dist.mkv"),
+    )
+    assert probe.packet_calls == 2
+    assert probe.frame_calls == 0
+
+
+def test_scored_frame_count_falls_back_to_decoded_frames() -> None:
+    probe = _FakeCountProbe(packets=(151, 149), frames=(149, 149))
+    evaluator = _make_count_evaluator(probe)
+    evaluator._check_scored_frame_count(
+        _scored_frames(149),
+        _tail_dist_info(),
+        1,
+        None,
+        reference_path=Path("ref.mkv"),
+        distorted_path=Path("dist.mkv"),
+    )
+    assert probe.packet_calls == 2
+    assert probe.frame_calls == 2
+
+
+def test_scored_frame_count_raises_when_alignment_unconfirmed() -> None:
+    probe = _FakeCountProbe(packets=(151, 149), frames=(150, 140))
+    evaluator = _make_count_evaluator(probe)
+    with pytest.raises(EvaluatorError) as excinfo:
+        evaluator._check_scored_frame_count(
+            _scored_frames(149),
+            _tail_dist_info(),
+            1,
+            None,
+            reference_path=Path("ref.mkv"),
+            distorted_path=Path("dist.mkv"),
+        )
+    assert excinfo.value.code == "vmaf_frame_count_mismatch"
+    assert excinfo.value.details["actual"] == 149
+    assert excinfo.value.details["expected"] == 151
+    assert excinfo.value.details["reference_packets"] == 151
+    assert excinfo.value.details["distorted_packets"] == 149
+    assert excinfo.value.details["reference_decoded_frames"] == 150
+    assert excinfo.value.details["distorted_decoded_frames"] == 140
 
 
 def test_validate_input_pair_fps_and_duration_mismatch() -> None:

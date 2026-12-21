@@ -372,7 +372,9 @@ class SampleMaterializer:
         video = info.primary_video
         if video is None:
             return None
-        frame_count = video.nb_frames or (
+        # 优先使用实际 packet 计数（参考片段统一封装为 MKV，一帧一个 packet），
+        # 避免容器时长四舍五入导致片尾片段帧数被高估；不可用时再退回元数据估算。
+        frame_count = self.ffprobe.count_video_packets(clip_path) or video.nb_frames or (
             int(round(info.duration * video.fps)) if video.fps > 0 else 0
         )
         if frame_count <= 0:

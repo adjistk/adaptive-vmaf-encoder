@@ -14,6 +14,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, Field
 
 from avenc.errors import AvencError, EvaluatorError
+from avenc.evaluators.stats import expected_scored_frames
 from avenc.models.environment import RuntimeEnvironment, SmokeTestResult
 from avenc.models.media_info import MediaInfo
 from avenc.models.quality_result import FrameScore, VmafBackend, VmafResult
@@ -359,7 +360,14 @@ class BaseVmafEvaluator:
                 "vmaf_json_invalid", f"VMAF 日志 JSON 解析失败：{exc}", details={"log_path": str(log_path)}
             ) from exc
         frames, pooled = parse_vmaf_log_json(raw)
-        self._check_scored_frame_count(frames, dist_info, request.n_subsample, request.expected_frame_count)
+        self._check_scored_frame_count(
+            frames,
+            dist_info,
+            request.n_subsample,
+            request.expected_frame_count,
+            reference_path=reference_path,
+            distorted_path=distorted_path,
+        )
         video = dist_info.primary_video
         return VmafResult(
             backend=self.backend,
@@ -378,27 +386,86 @@ class BaseVmafEvaluator:
             raw_command=args,
         )
 
+    def _video_item_counts(
+        self,
+        reference_path: Path | None,
+        distorted_path: Path | None,
+        *,
+        decoded: bool,
+    ) -> tuple[int | None, int | None]:
+        if reference_path is None or distorted_path is None:
+            return None, None
+        counter = self.ffprobe.count_video_frames if decoded else self.ffprobe.count_video_packets
+        counts: list[int | None] = []
+        for path in (reference_path, distorted_path):
+            try:
+                counts.append(counter(path))
+            except AvencError as exc:
+                if exc.code in ("cancelled", "interrupted"):
+                    raise
+                counts.append(None)
+        return counts[0], counts[1]
+
+    @staticmethod
+    def _frame_alignment_confirmed(
+        actual: int,
+        n_subsample: int,
+        reference_count: int | None,
+        distorted_count: int | None,
+    ) -> bool:
+        """参考/失真实际计数一致，且与 VMAF 实际评分帧数自洽时确认时间线对齐。"""
+        if reference_count is None or distorted_count is None:
+            return False
+        if reference_count <= 0 or distorted_count <= 0:
+            return False
+        if abs(reference_count - distorted_count) > 1:
+            return False
+        return abs(actual - expected_scored_frames(distorted_count, n_subsample)) <= 1
+
     def _check_scored_frame_count(
         self,
         frames: list[FrameScore],
         dist_info: MediaInfo,
         n_subsample: int,
         expected_frame_count: int | None,
+        *,
+        reference_path: Path | None = None,
+        distorted_path: Path | None = None,
     ) -> None:
-        from avenc.evaluators.stats import expected_scored_frames
-
         total = expected_frame_count or estimate_frame_count(dist_info)
         if total is None or total <= 0:
             return
         expected = expected_scored_frames(total, n_subsample)
         actual = len(frames)
         # 容器估算帧数可能有 ±1 帧误差；偏差超过 1 帧即视为帧数不匹配，拒绝伪造分数。
-        if abs(actual - expected) > 1:
-            raise EvaluatorError(
-                "vmaf_frame_count_mismatch",
-                f"VMAF 参与评分帧数 {actual} 与期望 {expected} 不一致（总帧数≈{total}，n_subsample={n_subsample}）",
-                details={"actual": actual, "expected": expected, "total_estimate": total, "n_subsample": n_subsample},
-            )
+        if abs(actual - expected) <= 1:
+            return
+        # 估算值不可靠时（如 MKV 片尾片段容器时长虚高）分层回退确认：
+        # 1) 仅解封装比对参考/失真 packet 数；2) 完整解码比对实际帧数（权威兜底）。
+        ref_packets, dist_packets = self._video_item_counts(
+            reference_path, distorted_path, decoded=False
+        )
+        if self._frame_alignment_confirmed(actual, n_subsample, ref_packets, dist_packets):
+            return
+        ref_decoded, dist_decoded = self._video_item_counts(
+            reference_path, distorted_path, decoded=True
+        )
+        if self._frame_alignment_confirmed(actual, n_subsample, ref_decoded, dist_decoded):
+            return
+        raise EvaluatorError(
+            "vmaf_frame_count_mismatch",
+            f"VMAF 参与评分帧数 {actual} 与期望 {expected} 不一致（总帧数≈{total}，n_subsample={n_subsample}）",
+            details={
+                "actual": actual,
+                "expected": expected,
+                "total_estimate": total,
+                "n_subsample": n_subsample,
+                "reference_packets": ref_packets,
+                "distorted_packets": dist_packets,
+                "reference_decoded_frames": ref_decoded,
+                "distorted_decoded_frames": dist_decoded,
+            },
+        )
 
     # ---- 公共 smoke test 素材生成 ----
     def create_smoke_pair(self, workspace: Path) -> tuple[Path, Path]:

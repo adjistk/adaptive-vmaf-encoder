@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from avenc.services.ffmpeg import (
     parse_encoder_help,
     parse_encoders_output,
@@ -8,6 +10,8 @@ from avenc.services.ffmpeg import (
     parse_hwaccels_output,
     parse_options_block,
 )
+from avenc.services.ffprobe import FFprobeService
+from avenc.services.process_runner import ProcessResult
 
 ENCODER_HELP_SAMPLE = """Encoder hevc_nvenc [NVIDIA NVENC hevc encoder]:
     General capabilities: dr1 delay hardware
@@ -127,3 +131,32 @@ def test_parse_filters_output() -> None:
 def test_parse_hwaccels() -> None:
     text = "Hardware acceleration methods:\ncuda\nvaapi\ndxva2\n"
     assert parse_hwaccels_output(text) == ["cuda", "vaapi", "dxva2"]
+
+
+class _StdoutRunner:
+    def __init__(self, stdout: str, returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.commands: list[list[str]] = []
+
+    def run(self, command: list[str], **kwargs: object) -> ProcessResult:
+        self.commands.append(command)
+        return ProcessResult(command=command, returncode=self.returncode, stdout=self.stdout)
+
+
+def test_ffprobe_count_video_packets_and_frames(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"x")
+    runner = _StdoutRunner("149\n")
+    probe = FFprobeService(runner, executable="ffprobe")  # type: ignore[arg-type]
+    assert probe.count_video_packets(clip) == 149
+    assert probe.count_video_frames(clip) == 149
+    assert "-count_packets" in runner.commands[0]
+    assert "stream=nb_read_packets" in runner.commands[0]
+    assert "-count_frames" in runner.commands[1]
+    assert "stream=nb_read_frames" in runner.commands[1]
+
+    probe_na = FFprobeService(_StdoutRunner("N/A\n"), executable="ffprobe")  # type: ignore[arg-type]
+    assert probe_na.count_video_packets(clip) is None
+    probe_failed = FFprobeService(_StdoutRunner("149\n", returncode=1), executable="ffprobe")  # type: ignore[arg-type]
+    assert probe_failed.count_video_frames(clip) is None

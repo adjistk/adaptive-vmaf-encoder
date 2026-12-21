@@ -230,6 +230,7 @@ class CandidateEvaluator:
                     timeout=timeout,
                     reference_info=ref_info,
                     distorted_info=dist_info,
+                    expected_frame_count=ref_sample.frame_count,
                 )
             )
             segment_inputs.append((seg.index, seg.start, seg.duration, vmaf_result))
@@ -313,6 +314,7 @@ def evaluate_verification_samples(
                 timeout=timeout,
                 reference_info=ref_info,
                 distorted_info=dist_info,
+                expected_frame_count=ref_sample.frame_count,
             )
         )
         segment_inputs.append((seg.index, seg.start, seg.duration, vmaf_result))

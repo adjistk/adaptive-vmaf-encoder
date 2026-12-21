@@ -341,6 +341,54 @@ class FFprobeService:
         raw = self.probe_raw(path, timeout=timeout)
         return parse_ffprobe_json(raw, path)
 
+    def count_video_packets(self, path: Path, *, timeout: float | None = None) -> int | None:
+        """统计视频流实际 packet 数（仅解封装，不解码）；失败返回 None。"""
+        return self._count_video_items(path, "-count_packets", "nb_read_packets", timeout=timeout)
+
+    def count_video_frames(self, path: Path, *, timeout: float | None = None) -> int | None:
+        """统计视频流实际解码帧数（需要完整解码，开销较大，仅作权威兜底）；失败返回 None。"""
+        return self._count_video_items(path, "-count_frames", "nb_read_frames", timeout=timeout)
+
+    def _count_video_items(
+        self,
+        path: Path,
+        count_flag: str,
+        field: str,
+        *,
+        timeout: float | None = None,
+    ) -> int | None:
+        if not self.executable or not path.exists():
+            return None
+        command = [
+            self.executable,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            count_flag,
+            "-show_entries",
+            f"stream={field}",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ]
+        result: ProcessResult = self.runner.run(
+            command, timeout=timeout or self.timeout, cancel_event=self.cancel_event
+        )
+        if result.cancelled:
+            raise AvencError("cancelled", f"ffprobe 计数被取消：{path}")
+        if result.timed_out or not result.ok:
+            return None
+        for line in result.stdout.splitlines():
+            value = line.strip()
+            if not value or value == "N/A":
+                continue
+            try:
+                return int(value)
+            except ValueError:
+                return None
+        return None
+
     def probe_range(
         self,
         path: Path,
