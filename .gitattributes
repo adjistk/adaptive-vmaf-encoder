@@ -1,0 +1,2 @@
+# 固定测试素材必须按原始字节检出，避免 Windows autocrlf 改写换行导致 SHA256 校验失败
+tests/assets/media/* binary

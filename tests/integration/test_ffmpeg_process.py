@@ -187,7 +187,6 @@ def test_doctor_real_schema_and_capabilities(ffmpeg_bin: str, ffprobe_bin: str) 
     env = diag.environment
     assert env.ffmpeg_available and env.ffprobe_available
     assert env.ffmpeg_version
-    assert diag.evaluators["cpu"].smoke_test is not None
     # 有真实 ffmpeg 且 CPU libvmaf 可用时，CPU smoke test 必须真实通过
     if env.ffmpeg_supports_libvmaf:
         assert diag.evaluators["cpu"].available

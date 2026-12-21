@@ -12,7 +12,7 @@ avenc --data-dir <EXAMPLE_DATA> encode tests/assets/media/sdr_h264_avc.mkv \
 
 | 文件 | 说明 |
 |---|---|
-| `doctor_windows_rtx4070super.json` | `avenc doctor --json` 完整输出（本机 `libvmaf_cuda` 缺失，CUDA 后端明确不可用，退出码 10=部分支持） |
+| `doctor_windows_rtx4070super.json` | `avenc doctor --json` 完整输出（该次运行使用 gyan.dev full build，不含 `libvmaf_cuda`，CUDA 后端明确不可用，退出码 10=部分支持） |
 | `e2e_encode_result_short_video.json` | `avenc encode ... --json` 完整结果（含搜索候选、报告路径、任务摘要） |
 | `task_report_short_video.json` | `reports/tasks/<task_id>.json` 单任务结构化报告 |
 | `summary_sample.csv` | `reports/summary.csv` 汇总表 |

@@ -123,8 +123,9 @@ def test_cpu_vmaf_n_subsample_1_and_2(
         mean = sum(values) / len(values)
         assert 0.0 <= min(values) <= max(values) <= 100.0
         assert mean == pytest.approx(sum(values) / len(values))
-        # 与 pooled_metrics 的 mean 一致（允许浮点误差）
-        if "mean" in result.pooled_metrics:
+        # libvmaf 2.x 在 n_subsample>1 时仍按全部帧汇总 pooled_metrics，
+        # libvmaf 3.x 仅按参与评分帧汇总；仅在全帧评分时比较两者一致性
+        if n_subsample == 1 and "mean" in result.pooled_metrics:
             assert result.pooled_metrics["mean"] == pytest.approx(mean, abs=0.05)
     # n_subsample 越大参与评分帧数越少，但平均分应接近同一质量水平
     assert results[2].frame_count < results[1].frame_count

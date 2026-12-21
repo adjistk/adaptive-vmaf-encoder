@@ -9,12 +9,12 @@
 
 | 平台 | 编码器 | 质量参数 | 默认 VMAF 后端 | 本仓库实测状态 |
 |---|---|---|---|---|
-| Windows + NVIDIA | `hevc_nvenc` | `-cq`（10～45，初始 24） | `libvmaf_cuda`（`auto`） | 编码/NVDEC/CPU VMAF 已实机验证；CUDA VMAF 见下 |
+| Windows + NVIDIA | `hevc_nvenc` | `-cq`（10～45，初始 24） | `libvmaf_cuda`（`auto`） | 编码/NVDEC/CPU VMAF/CUDA VMAF 均已实机验证（CUDA VMAF 使用自建含 `libvmaf_cuda` 的 FFmpeg） |
 | Windows + NVIDIA | `av1_nvenc` | `-cq`（10～55，初始 30） | `libvmaf_cuda`（`auto`） | 已实机验证（RTX 4070 SUPER） |
 | macOS Apple Silicon ARM64 | `hevc_videotoolbox` | `-q:v` / QScale（30～90，初始 60） | CPU `libvmaf` | 代码与测试入口就绪，**实机 not_run** |
 
-- **已验证环境**：Windows + NVIDIA GeForce RTX 4070 SUPER（驱动 621.47），FFmpeg 8.1.2 full build（含 `libvmaf`，**不含** `libvmaf_cuda`）。
-- **CUDA VMAF**：当前验证机 FFmpeg 缺少 `libvmaf_cuda`，`doctor` 明确报告不可用（退出码 10），端到端集成测试使用**显式** `--vmaf-backend cpu`（非静默回退）。CUDA 路径代码与硬件测试入口已就绪，状态 `not_run`。
+- **已验证环境**：Windows + NVIDIA GeForce RTX 4070 SUPER（驱动 621.47）；CPU/常规路径使用 FFmpeg `8.1.2-full_build-www.gyan.dev`（含 `libvmaf`，**不含** `libvmaf_cuda`），CUDA VMAF 使用自建 FFmpeg `n8.1.2`（libvmaf 3.2.0 以 `-Denable_cuda=true` 构建，含 `libvmaf_cuda`、`scale_cuda`、`hwupload_cuda`，位于 `C:\tools\ffmpeg-cuda\bin\`）。
+- **CUDA VMAF**：已实机验证——`avenc doctor` 退出码 0（`evaluators.cuda.available=true`，smoke 30 帧 mean=95.21、`backend=cuda`）；`tests/hardware/test_cuda_vmaf.py` 2 passed（含 FFV1 参考样本软件解码 + `hwupload_cuda` 上传路径）；端到端 `avenc encode ... --vmaf-backend cuda` 成功且搜索候选均为 `backend=cuda`。gyan.dev / BtbN 等常见 Windows 预构建不含 `libvmaf_cuda`，此时 `doctor` 明确报告不可用（退出码 10），端到端集成测试使用**显式** `--vmaf-backend cpu`（非静默回退）。
 - **macOS Apple Silicon**：当前环境无 Mac 实机，VideoToolbox / QScale / CPU VMAF 的真实硬件测试状态 `not_run`，测试入口见 `tests/hardware/test_videotoolbox.py`。
 - 完整、如实的验收矩阵见 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)。
 
@@ -22,7 +22,7 @@
 
 ### Windows + NVIDIA
 
-见 [README_WINDOWS.md](README_WINDOWS.md)。要点：Python 3.11+、NVIDIA 驱动、含 `libvmaf` 与 NVENC 的 FFmpeg 完整构建、`pip install -e ".[dev]"`。
+见 [README_WINDOWS.md](README_WINDOWS.md)。要点：Python 3.11+、NVIDIA 驱动、含 `libvmaf` 与 NVENC 的 FFmpeg 完整构建（CUDA VMAF 需自建含 `libvmaf_cuda` 的构建）、`pip install -e ".[dev]"`。
 
 ### macOS Apple Silicon
 
@@ -196,7 +196,7 @@ avenc anomalies --export reports/anomalies.csv
 | 现象 | 处理 |
 |---|---|
 | `ffmpeg_missing` / `ffprobe_missing`（退出码 3） | 安装 FFmpeg，或设置 `AVENC_FFMPEG` / `AVENC_FFPROBE` 为绝对路径；`avenc doctor --json` 查看具体路径与版本 |
-| `vmaf_cuda_unavailable`（Windows） | 当前 FFmpeg 未启用 `libvmaf_cuda` 或不满足 CUDA 条件；安装带 `--enable-libvmaf --enable-libvmaf_cuda --enable-cuda-llvm` 的构建，或**显式**传 `--vmaf-backend cpu`（配置 `vmaf.allow_explicit_cpu_on_windows` 默认 true） |
+| `vmaf_cuda_unavailable`（Windows） | 当前 FFmpeg 未启用 `libvmaf_cuda` 或不满足 CUDA 条件；使用自建构建（libvmaf 以 `-Denable_cuda=true` 构建，FFmpeg 以 `--enable-libvmaf --enable-cuda-llvm --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid` 构建，`ffmpeg -filters` 含 `libvmaf_cuda`/`scale_cuda`/`hwupload_cuda`，构建记录见 [docs/hardware-acceptance.md](docs/hardware-acceptance.md)），或**显式**传 `--vmaf-backend cpu`（配置 `vmaf.allow_explicit_cpu_on_windows` 默认 true） |
 | `videotoolbox_quality_mode_unavailable`（macOS） | 当前 `hevc_videotoolbox` 不支持 `-q:v`/QScale；升级 FFmpeg，程序不会静默改用其他码控模式 |
 | `output_exists`（退出码 2） | 默认保护已有输出；确认后加 `--overwrite` 或更换输出路径 |
 | `quality_target_unreachable`（退出码 6） | 目标 VMAF 在该编码器边界内不可达；降低 `--target-vmaf`/`--p5-minimum`，或显式 `--allow-best-effort` 接受最佳候选（报告会标记降级） |
@@ -226,7 +226,7 @@ python -m pytest -q                            # 全部
 
 1. 第一版不支持全片 VMAF（`verification.full_vmaf` 仅允许 `false`）；所有 VMAF 均为抽样估计，报告会明确声明。
 2. macOS Apple Silicon 的 VideoToolbox 与 CPU VMAF 路径未在本仓库验证环境中实机运行（状态 `not_run`），需在真实 Mac 上运行 `tests/hardware/test_videotoolbox.py` 验收。
-3. CUDA VMAF 在本验证机因 FFmpeg 构建不含 `libvmaf_cuda` 而未实机验证（`not_run`）。
+3. 常见 Windows 预构建 FFmpeg（gyan.dev / BtbN）不含 `libvmaf_cuda`，CUDA VMAF 需自建构建（本验证机已用自建 FFmpeg n8.1.2 + libvmaf 3.2.0 实机验证）；高度 <144 的极小素材无法走 NVDEC 解码，CUDA 路径会明确失败，需改用常规分辨率或 `--vmaf-backend cpu`。
 4. 仅支持 Windows + NVIDIA 与 macOS Apple Silicon ARM64；其他平台返回 `unsupported_platform`。
 5. 输入版本改动（编辑/混流）会改变文件指纹并使缓存/样本计划失效，这是预期安全行为。
 6. 多进程并行 `batch --workers > 1` 时，Windows NVIDIA 编码任务仍受 GPU 设备锁限制按 `gpu_tasks_per_device` 串行；跨任务同一输入/输出受路径锁保护。
