@@ -1,0 +1,121 @@
+# Adaptive VMAF Encoder — 默认配置示例
+# 所有字段在启动时由 Pydantic 模型校验；未知字段将被拒绝。
+platform:
+  # 仅支持 true：始终自动检测平台与硬件能力；false 会被配置校验拒绝
+  auto_detect: true
+
+quality:
+  target_vmaf: 95.0
+  tolerance: 0.3
+  p5_minimum: 90.0
+  p1_minimum: null
+
+sampling:
+  segment_duration: 5
+  initial_subsample: 2
+  expanded_subsample: 1
+  verification_segments: 10
+  expanded_segments: 40
+  min_segment_gap: 10
+  deterministic: true
+
+search:
+  algorithm: bounded_binary_search
+  max_attempts: 8
+  cache_enabled: true
+  allow_best_effort: false
+  monotonicity_tolerance: 1.0
+
+vmaf:
+  model: "version=vmaf_v0.6.1"
+  windows_default_backend: cuda
+  macos_default_backend: cpu
+  allow_explicit_cpu_on_windows: true
+  allow_implicit_pixel_depth_conversion: false
+  threads: 0
+  # 仅支持 json（libvmaf 逐帧 JSON 日志）；其他值会被配置校验拒绝
+  log_format: json
+
+nvidia:
+  enabled: true
+  hevc:
+    encoder: hevc_nvenc
+    initial_cq: 24
+    min_cq: 10
+    max_cq: 45
+    preset: p7
+    tune: hq
+    rc: vbr
+    multipass: fullres
+    spatial_aq: true
+    temporal_aq: true
+    aq_strength: 8
+    rc_lookahead: 32
+  av1:
+    encoder: av1_nvenc
+    initial_cq: 30
+    min_cq: 10
+    max_cq: 55
+    preset: p7
+    tune: hq
+    rc: vbr
+    multipass: fullres
+    spatial_aq: true
+    temporal_aq: true
+    aq_strength: 8
+    rc_lookahead: 32
+  acceleration:
+    # nvdec=false：软件解码后 hwupload_cuda；true：NVDEC 解码为 CUDA frames
+    nvdec: true
+    # false 时禁止使用 cuda VMAF 后端（auto 不再解析为 cuda，需显式 --vmaf-backend cpu）
+    libvmaf_cuda: true
+    # 格式适配滤镜：scale_cuda=false 且 scale_npp=auto 时在支持 scale_npp 的构建上改用 scale_npp
+    scale_cuda: true
+    # true：强制使用 scale_npp（构建不支持则明确失败）；false：禁用 scale_npp
+    scale_npp: auto
+
+apple_silicon:
+  enabled: true
+  hevc:
+    encoder: hevc_videotoolbox
+    initial_quality: 60
+    min_quality: 30
+    max_quality: 90
+    tag_mp4: hvc1
+  acceleration:
+    videotoolbox_decode: auto
+    # 仅支持 auto/false（FFmpeg 自动协商格式）；true 会被配置校验拒绝
+    videotoolbox_scale: auto
+    # 仅支持 true（macOS VMAF 仅提供 CPU libvmaf 后端）；false 会被配置校验拒绝
+    libvmaf_cpu: true
+
+verification:
+  mode: adaptive
+  full_vmaf: false
+  output_anomaly_list: true
+  verify_output_decode: true
+  decode_check_positions: [0.0, 0.5, 0.95]
+  search_verify_diff_threshold: 2.0
+  segment_spread_threshold: 5.0
+
+streams:
+  # fail：无法复制到目标容器的流使任务失败（默认）；drop：显式丢弃并记录在报告中
+  unsupported_stream_policy: fail
+  # Dolby Vision 输入第一版不保证动态元数据保留；默认拒绝，设为 true 表示知情后继续
+  allow_dolby_vision: false
+  copy_chapters: true
+  copy_metadata: true
+
+storage:
+  format: json
+  event_format: jsonl
+  report_formats: [csv, json]
+  keep_failed_temp: true
+
+execution:
+  default_workers: 1
+  gpu_tasks_per_device: 1
+  gpu_lock_timeout_seconds: 3600
+  process_timeout_seconds: null
+  minimum_free_space_gb: 2
+  overwrite: false

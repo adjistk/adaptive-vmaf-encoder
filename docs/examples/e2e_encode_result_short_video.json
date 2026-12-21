@@ -1,0 +1,885 @@
+{
+  "ok": true,
+  "exit_code": 0,
+  "task_id": "t_20261221_150322_ab2ce5b3",
+  "status": "completed_with_warnings",
+  "task": {
+    "task_id": "t_20261221_150322_ab2ce5b3",
+    "timestamp": "2026-12-21T15:03:25.499+00:00",
+    "input_path": "<USER_HOME>\\Documents\\Tools\\Apps\\adaptive-vmaf-encoder\\tests\\assets\\media\\sdr_h264_avc.mkv",
+    "output_path": "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.mkv",
+    "status": "completed_with_warnings",
+    "encoder": "hevc_nvenc",
+    "quality_parameter": "cq",
+    "quality_value": 27.0,
+    "vmaf_backend": "cpu",
+    "target_vmaf": 95.0,
+    "p5_minimum": 90.0,
+    "search_mean_vmaf": 95.28968510666667,
+    "search_p5_vmaf": 92.128147,
+    "search_sample_bytes": 82690,
+    "verification_mean_vmaf": null,
+    "verification_p5_vmaf": null,
+    "verification_p1_vmaf": null,
+    "expanded_mean_vmaf": null,
+    "expanded_p5_vmaf": null,
+    "expanded_p1_vmaf": null,
+    "verification_sampling_coverage": "",
+    "expanded_sampling_coverage": "",
+    "output_size_bytes": 82719,
+    "sample_proxy_note": "sample_bytes is an estimated proxy for final output size, not a guarantee",
+    "anomaly_count": 0,
+    "quality_satisfied": null,
+    "quality_warning": true,
+    "degraded_best_effort": false,
+    "search_status": "found",
+    "verification_passed": null,
+    "error_code": "",
+    "error_message": "",
+    "elapsed_seconds": 3.344
+  },
+  "report_path": "<EXAMPLE_DATA>\\reports\\tasks\\t_20261221_150322_ab2ce5b3.json",
+  "anomaly_report_path": "<EXAMPLE_DATA>\\reports\\anomalies\\t_20261221_150322_ab2ce5b3.json",
+  "warnings": [
+    "视频过短，无法生成与搜索样本完全不重叠的独立验证样本；已跳过独立验证并标记 completed_with_warnings。"
+  ],
+  "error": null,
+  "record": {
+    "schema_version": 1,
+    "task_id": "t_20261221_150322_ab2ce5b3",
+    "status": "completed_with_warnings",
+    "created_at": "2026-12-21T15:03:22.127+00:00",
+    "updated_at": "2026-12-21T15:03:25.499+00:00",
+    "phase": "completed_with_warnings",
+    "input_path": "<USER_HOME>\\Documents\\Tools\\Apps\\adaptive-vmaf-encoder\\tests\\assets\\media\\sdr_h264_avc.mkv",
+    "output_path": "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.mkv",
+    "encoder": "hevc_nvenc",
+    "encoder_quality_param": "cq",
+    "pix_fmt": "yuv420p",
+    "vmaf_backend": "cpu",
+    "config_snapshot": {
+      "platform": {
+        "auto_detect": true
+      },
+      "quality": {
+        "target_vmaf": 95.0,
+        "tolerance": 0.3,
+        "p5_minimum": 90.0,
+        "p1_minimum": null
+      },
+      "sampling": {
+        "segment_duration": 5.0,
+        "initial_subsample": 2,
+        "expanded_subsample": 1,
+        "verification_segments": 10,
+        "expanded_segments": 40,
+        "min_segment_gap": 10.0,
+        "deterministic": true
+      },
+      "search": {
+        "algorithm": "bounded_binary_search",
+        "max_attempts": 8,
+        "cache_enabled": true,
+        "allow_best_effort": false,
+        "monotonicity_tolerance": 1.0
+      },
+      "vmaf": {
+        "model": "version=vmaf_v0.6.1",
+        "windows_default_backend": "cuda",
+        "macos_default_backend": "cpu",
+        "allow_explicit_cpu_on_windows": true,
+        "allow_implicit_pixel_depth_conversion": false,
+        "threads": 0,
+        "log_format": "json"
+      },
+      "nvidia": {
+        "enabled": true,
+        "hevc": {
+          "encoder": "hevc_nvenc",
+          "initial_cq": 24,
+          "min_cq": 10,
+          "max_cq": 45,
+          "preset": "p7",
+          "tune": "hq",
+          "rc": "vbr",
+          "multipass": "fullres",
+          "spatial_aq": true,
+          "temporal_aq": true,
+          "aq_strength": 8,
+          "rc_lookahead": 32
+        },
+        "av1": {
+          "encoder": "av1_nvenc",
+          "initial_cq": 30,
+          "min_cq": 10,
+          "max_cq": 55,
+          "preset": "p7",
+          "tune": "hq",
+          "rc": "vbr",
+          "multipass": "fullres",
+          "spatial_aq": true,
+          "temporal_aq": true,
+          "aq_strength": 8,
+          "rc_lookahead": 32
+        },
+        "acceleration": {
+          "nvdec": true,
+          "libvmaf_cuda": true,
+          "scale_cuda": true,
+          "scale_npp": "auto"
+        }
+      },
+      "apple_silicon": {
+        "enabled": true,
+        "hevc": {
+          "encoder": "hevc_videotoolbox",
+          "initial_quality": 60,
+          "min_quality": 30,
+          "max_quality": 90,
+          "tag_mp4": "hvc1"
+        },
+        "acceleration": {
+          "videotoolbox_decode": "auto",
+          "videotoolbox_scale": "auto",
+          "libvmaf_cpu": true
+        }
+      },
+      "verification": {
+        "mode": "adaptive",
+        "full_vmaf": false,
+        "output_anomaly_list": true,
+        "verify_output_decode": true,
+        "decode_check_positions": [
+          0.0,
+          0.5,
+          0.95
+        ],
+        "search_verify_diff_threshold": 2.0,
+        "segment_spread_threshold": 5.0
+      },
+      "streams": {
+        "unsupported_stream_policy": "fail",
+        "allow_dolby_vision": false,
+        "copy_chapters": true,
+        "copy_metadata": true
+      },
+      "storage": {
+        "format": "json",
+        "event_format": "jsonl",
+        "report_formats": [
+          "csv",
+          "json"
+        ],
+        "keep_failed_temp": true
+      },
+      "execution": {
+        "default_workers": 1,
+        "gpu_tasks_per_device": 1,
+        "process_timeout_seconds": null,
+        "minimum_free_space_gb": 2.0,
+        "overwrite": false
+      }
+    },
+    "config_hash": "68ce3aead7953500882e0bdf835acda956f57540494860a07d164ab499209255",
+    "options": {
+      "encoder": "hevc_nvenc",
+      "vmaf_backend": "cpu",
+      "overwrite": false,
+      "allow_best_effort": false
+    },
+    "input_fingerprint": "fc01fef191ff3502295cf8151cb23afb1927a6a8f686c258bc21f10df3866471",
+    "input_info": {
+      "path": "<USER_HOME>\\Documents\\Tools\\Apps\\adaptive-vmaf-encoder\\tests\\assets\\media\\sdr_h264_avc.mkv",
+      "format_name": "matroska,webm",
+      "format_long_name": "Matroska / WebM",
+      "duration": 5.0,
+      "size": 133010,
+      "bit_rate": 212816,
+      "start_time": 0.0,
+      "container_name": "matroska",
+      "tags": {
+        "title": "AVENC SDR H.264 Test Asset",
+        "ENCODER": "Lavf62.12.102"
+      },
+      "video_streams": [
+        {
+          "index": 0,
+          "codec_name": "h264",
+          "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+          "profile": "High",
+          "width": 160,
+          "height": 120,
+          "coded_width": 160,
+          "coded_height": 120,
+          "pix_fmt": "yuv420p",
+          "bit_depth": 8,
+          "r_frame_rate": "30/1",
+          "avg_frame_rate": "30/1",
+          "fps": 30.0,
+          "duration": null,
+          "nb_frames": null,
+          "time_base": "1/1000",
+          "start_time": 0.0,
+          "color_range": "tv",
+          "color_space": null,
+          "color_transfer": null,
+          "color_primaries": null,
+          "sample_aspect_ratio": "1:1",
+          "display_aspect_ratio": "4:3",
+          "bit_rate": null,
+          "attached_pic": false,
+          "variable_frame_rate": false,
+          "is_hdr": false,
+          "dolby_vision": false,
+          "tags": {
+            "ENCODER": "Lavc62.28.102 libx264",
+            "DURATION": "00:00:05.000000000"
+          }
+        }
+      ],
+      "audio_streams": [],
+      "subtitle_streams": [],
+      "other_streams": [],
+      "chapters": []
+    },
+    "completed_phases": [
+      "probed",
+      "sampled",
+      "searched",
+      "encoded",
+      "verified",
+      "expanded_verified"
+    ],
+    "attempts": 1,
+    "transitions": [
+      {
+        "from_status": "queued",
+        "to_status": "probing",
+        "timestamp": "2026-12-21T15:03:22.205+00:00",
+        "phase": "probing",
+        "attempt": 1,
+        "reason": "probe input",
+        "files": []
+      },
+      {
+        "from_status": "probing",
+        "to_status": "sampling",
+        "timestamp": "2026-12-21T15:03:22.312+00:00",
+        "phase": "sampling",
+        "attempt": 1,
+        "reason": "materialize reference samples",
+        "files": []
+      },
+      {
+        "from_status": "sampling",
+        "to_status": "searching",
+        "timestamp": "2026-12-21T15:03:22.521+00:00",
+        "phase": "searching",
+        "attempt": 1,
+        "reason": "quality search",
+        "files": []
+      },
+      {
+        "from_status": "searching",
+        "to_status": "encoding",
+        "timestamp": "2026-12-21T15:03:24.827+00:00",
+        "phase": "encoding",
+        "attempt": 1,
+        "reason": "full encode + output validation",
+        "files": []
+      },
+      {
+        "from_status": "encoding",
+        "to_status": "verifying",
+        "timestamp": "2026-12-21T15:03:25.452+00:00",
+        "phase": "verifying",
+        "attempt": 1,
+        "reason": "independent verification",
+        "files": []
+      },
+      {
+        "from_status": "verifying",
+        "to_status": "completed_with_warnings",
+        "timestamp": "2026-12-21T15:03:25.475+00:00",
+        "phase": "completed_with_warnings",
+        "attempt": 1,
+        "reason": "completed",
+        "files": []
+      }
+    ],
+    "sample_plan": {
+      "plan": {
+        "kind": "search",
+        "source_fingerprint": "fc01fef191ff3502295cf8151cb23afb1927a6a8f686c258bc21f10df3866471",
+        "segment_duration": 5.0,
+        "n_subsample": 2,
+        "segments": [
+          {
+            "index": 0,
+            "start": 0.0,
+            "duration": 5.0,
+            "frame_count": null,
+            "reason": "whole_short_video"
+          }
+        ],
+        "plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+      },
+      "manifest": {
+        "schema_version": 1,
+        "source_fingerprint": "fc01fef191ff3502295cf8151cb23afb1927a6a8f686c258bc21f10df3866471",
+        "plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9",
+        "kind": "search",
+        "segment_duration": 5.0,
+        "n_subsample": 2,
+        "segments": [
+          {
+            "index": 0,
+            "start": 0.0,
+            "duration": 5.0,
+            "frame_count": 150,
+            "reference_path": "<EXAMPLE_DATA>\\temp\\samples\\fc01fef191ff3502295cf8151cb23afb1927a6a8f686c258bc21f10df3866471\\ref_search_872ac9842011_000.mkv",
+            "reason": "whole_short_video"
+          }
+        ],
+        "created_at": "2026-12-21T15:03:22.476+00:00",
+        "tool_version": "0.1.0"
+      }
+    },
+    "search_result": {
+      "status": "found",
+      "encoder": "hevc_nvenc",
+      "vmaf_backend": "cpu",
+      "target_vmaf": 95.0,
+      "tolerance": 0.3,
+      "p5_minimum": 90.0,
+      "attempts": 5,
+      "max_attempts": 8,
+      "candidates": [
+        {
+          "quality_value": 34.0,
+          "sample_bytes": 44138,
+          "segment_bytes": [
+            44138
+          ],
+          "total_duration": 5.0,
+          "avg_bitrate_kbps": 70.621,
+          "vmaf": {
+            "mean_vmaf": 80.07813634666667,
+            "p5_vmaf": 69.763548,
+            "p1_vmaf": 67.816139,
+            "frame_count": 75,
+            "segments": [
+              {
+                "index": 0,
+                "start": 0.0,
+                "duration": 5.0,
+                "mean_vmaf": 80.07813634666667,
+                "p5_vmaf": 69.763548,
+                "p1_vmaf": 67.816139,
+                "frame_count": 75,
+                "n_subsample": 2
+              }
+            ],
+            "backend": "cpu",
+            "model": "version=vmaf_v0.6.1",
+            "n_subsample": 2
+          },
+          "passed": false,
+          "fail_reasons": [
+            "mean_vmaf 80.078 < target_vmaf 95.0",
+            "p5_vmaf 69.764 < p5_minimum 90.0"
+          ],
+          "cached": false,
+          "elapsed_seconds": 0.437,
+          "encoder_args_digest": "921594e3ed85c7e049fa82b7bcd15994ad41896ae441e39c805f9cf249725272",
+          "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+        },
+        {
+          "quality_value": 29.0,
+          "sample_bytes": 68098,
+          "segment_bytes": [
+            68098
+          ],
+          "total_duration": 5.0,
+          "avg_bitrate_kbps": 108.957,
+          "vmaf": {
+            "mean_vmaf": 92.92180576,
+            "p5_vmaf": 88.549785,
+            "p1_vmaf": 88.104774,
+            "frame_count": 75,
+            "segments": [
+              {
+                "index": 0,
+                "start": 0.0,
+                "duration": 5.0,
+                "mean_vmaf": 92.92180576,
+                "p5_vmaf": 88.549785,
+                "p1_vmaf": 88.104774,
+                "frame_count": 75,
+                "n_subsample": 2
+              }
+            ],
+            "backend": "cpu",
+            "model": "version=vmaf_v0.6.1",
+            "n_subsample": 2
+          },
+          "passed": false,
+          "fail_reasons": [
+            "mean_vmaf 92.922 < target_vmaf 95.0",
+            "p5_vmaf 88.550 < p5_minimum 90.0"
+          ],
+          "cached": false,
+          "elapsed_seconds": 0.454,
+          "encoder_args_digest": "eb693d05e37019d282b0d7557b3b01376db46f159f189a66cb71eecb5acae91f",
+          "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+        },
+        {
+          "quality_value": 27.0,
+          "sample_bytes": 82690,
+          "segment_bytes": [
+            82690
+          ],
+          "total_duration": 5.0,
+          "avg_bitrate_kbps": 132.304,
+          "vmaf": {
+            "mean_vmaf": 95.28968510666667,
+            "p5_vmaf": 92.128147,
+            "p1_vmaf": 91.753469,
+            "frame_count": 75,
+            "segments": [
+              {
+                "index": 0,
+                "start": 0.0,
+                "duration": 5.0,
+                "mean_vmaf": 95.28968510666667,
+                "p5_vmaf": 92.128147,
+                "p1_vmaf": 91.753469,
+                "frame_count": 75,
+                "n_subsample": 2
+              }
+            ],
+            "backend": "cpu",
+            "model": "version=vmaf_v0.6.1",
+            "n_subsample": 2
+          },
+          "passed": true,
+          "fail_reasons": [],
+          "cached": false,
+          "elapsed_seconds": 0.453,
+          "encoder_args_digest": "b2d5b8ffde9e1b30af9a4d1461ddf7726d40e1b06603403e1d9d4991ee8b04a6",
+          "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+        },
+        {
+          "quality_value": 26.0,
+          "sample_bytes": 91179,
+          "segment_bytes": [
+            91179
+          ],
+          "total_duration": 5.0,
+          "avg_bitrate_kbps": 145.886,
+          "vmaf": {
+            "mean_vmaf": 96.08694301333333,
+            "p5_vmaf": 93.592555,
+            "p1_vmaf": 92.644453,
+            "frame_count": 75,
+            "segments": [
+              {
+                "index": 0,
+                "start": 0.0,
+                "duration": 5.0,
+                "mean_vmaf": 96.08694301333333,
+                "p5_vmaf": 93.592555,
+                "p1_vmaf": 92.644453,
+                "frame_count": 75,
+                "n_subsample": 2
+              }
+            ],
+            "backend": "cpu",
+            "model": "version=vmaf_v0.6.1",
+            "n_subsample": 2
+          },
+          "passed": true,
+          "fail_reasons": [],
+          "cached": false,
+          "elapsed_seconds": 0.437,
+          "encoder_args_digest": "c14cee1bc490b5225b830e06fe269adafff83a9132ae93742bc249743b01c144",
+          "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+        },
+        {
+          "quality_value": 24.0,
+          "sample_bytes": 111189,
+          "segment_bytes": [
+            111189
+          ],
+          "total_duration": 5.0,
+          "avg_bitrate_kbps": 177.902,
+          "vmaf": {
+            "mean_vmaf": 97.41779210666667,
+            "p5_vmaf": 95.46486,
+            "p1_vmaf": 94.866627,
+            "frame_count": 75,
+            "segments": [
+              {
+                "index": 0,
+                "start": 0.0,
+                "duration": 5.0,
+                "mean_vmaf": 97.41779210666667,
+                "p5_vmaf": 95.46486,
+                "p1_vmaf": 94.866627,
+                "frame_count": 75,
+                "n_subsample": 2
+              }
+            ],
+            "backend": "cpu",
+            "model": "version=vmaf_v0.6.1",
+            "n_subsample": 2
+          },
+          "passed": true,
+          "fail_reasons": [],
+          "cached": false,
+          "elapsed_seconds": 0.453,
+          "encoder_args_digest": "12539b862776682533f38ef6a7bd936c749db3423743d689d53d90731af09a3f",
+          "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+        }
+      ],
+      "selected": {
+        "quality_value": 27.0,
+        "sample_bytes": 82690,
+        "segment_bytes": [
+          82690
+        ],
+        "total_duration": 5.0,
+        "avg_bitrate_kbps": 132.304,
+        "vmaf": {
+          "mean_vmaf": 95.28968510666667,
+          "p5_vmaf": 92.128147,
+          "p1_vmaf": 91.753469,
+          "frame_count": 75,
+          "segments": [
+            {
+              "index": 0,
+              "start": 0.0,
+              "duration": 5.0,
+              "mean_vmaf": 95.28968510666667,
+              "p5_vmaf": 92.128147,
+              "p1_vmaf": 91.753469,
+              "frame_count": 75,
+              "n_subsample": 2
+            }
+          ],
+          "backend": "cpu",
+          "model": "version=vmaf_v0.6.1",
+          "n_subsample": 2
+        },
+        "passed": true,
+        "fail_reasons": [],
+        "cached": false,
+        "elapsed_seconds": 0.453,
+        "encoder_args_digest": "b2d5b8ffde9e1b30af9a4d1461ddf7726d40e1b06603403e1d9d4991ee8b04a6",
+        "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+      },
+      "best_quality": {
+        "quality_value": 24.0,
+        "sample_bytes": 111189,
+        "segment_bytes": [
+          111189
+        ],
+        "total_duration": 5.0,
+        "avg_bitrate_kbps": 177.902,
+        "vmaf": {
+          "mean_vmaf": 97.41779210666667,
+          "p5_vmaf": 95.46486,
+          "p1_vmaf": 94.866627,
+          "frame_count": 75,
+          "segments": [
+            {
+              "index": 0,
+              "start": 0.0,
+              "duration": 5.0,
+              "mean_vmaf": 97.41779210666667,
+              "p5_vmaf": 95.46486,
+              "p1_vmaf": 94.866627,
+              "frame_count": 75,
+              "n_subsample": 2
+            }
+          ],
+          "backend": "cpu",
+          "model": "version=vmaf_v0.6.1",
+          "n_subsample": 2
+        },
+        "passed": true,
+        "fail_reasons": [],
+        "cached": false,
+        "elapsed_seconds": 0.453,
+        "encoder_args_digest": "12539b862776682533f38ef6a7bd936c749db3423743d689d53d90731af09a3f",
+        "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9"
+      },
+      "unstable_reason": null,
+      "unstable_events": [],
+      "bounds": {
+        "param_name": "cq",
+        "min_value": 10,
+        "max_value": 45,
+        "initial_value": 24,
+        "higher_native_is_higher_quality": false
+      },
+      "sample_plan_fingerprint": "872ac984201196f7cc19dce5b78a51d305f7abf262e5e2cfeafe6ec4e28041f9",
+      "search_notes": [
+        "候选 27 的 Mean VMAF 95.290 已进入目标 95.0 ± 容差 0.3 范围，停止搜索"
+      ],
+      "elapsed_seconds": 2.25
+    },
+    "selected_quality": 27.0,
+    "full_encode_command": [
+      "<USER_HOME>\\Documents\\Tools\\Apps\\ffmpeg-8.1.2-full_build\\bin\\ffmpeg.EXE",
+      "-nostdin",
+      "-hide_banner",
+      "-nostats",
+      "-y",
+      "-progress",
+      "pipe:1",
+      "-noautorotate",
+      "-i",
+      "<USER_HOME>\\Documents\\Tools\\Apps\\adaptive-vmaf-encoder\\tests\\assets\\media\\sdr_h264_avc.mkv",
+      "-map",
+      "0:0",
+      "-c:v",
+      "hevc_nvenc",
+      "-preset",
+      "p7",
+      "-tune",
+      "hq",
+      "-rc",
+      "vbr",
+      "-cq",
+      "27",
+      "-b:v",
+      "0",
+      "-multipass",
+      "fullres",
+      "-spatial-aq",
+      "1",
+      "-temporal-aq",
+      "1",
+      "-aq-strength",
+      "8",
+      "-rc-lookahead",
+      "32",
+      "-pix_fmt",
+      "yuv420p",
+      "-map_metadata",
+      "0",
+      "-map_chapters",
+      "-1",
+      "-f",
+      "matroska",
+      "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.partial.t_20261221_150322_ab2ce5b3.mkv"
+    ],
+    "ffmpeg_version": "8.1.2-full_build-www.gyan.dev",
+    "gpu_info": {
+      "gpu": "NVIDIA GeForce RTX 4070 SUPER",
+      "driver": "621.47",
+      "index": 0
+    },
+    "temp_output": null,
+    "output_verified": true,
+    "output_validation": {
+      "checks": {
+        "codec_match": true,
+        "dimensions_match": true,
+        "display_width_match": true,
+        "bit_depth_match": true,
+        "fps_match": true,
+        "duration_ok": true,
+        "stream_counts_ok": true,
+        "chapters_ok": true,
+        "color_metadata_ok": true,
+        "failures": [],
+        "input_color": {
+          "pix_fmt": "yuv420p",
+          "bit_depth": 8,
+          "color_range": "tv",
+          "color_space": null,
+          "color_transfer": null,
+          "color_primaries": null,
+          "is_hdr": false,
+          "dolby_vision": false
+        },
+        "output_color": {
+          "pix_fmt": "yuv420p",
+          "bit_depth": 8,
+          "color_range": "tv",
+          "color_space": null,
+          "color_transfer": null,
+          "color_primaries": null,
+          "is_hdr": false,
+          "dolby_vision": false
+        },
+        "input_stream_counts": {
+          "video": 1,
+          "audio": 0,
+          "subtitle": 0,
+          "attached_pic": 0
+        },
+        "output_stream_counts": {
+          "video": 1,
+          "audio": 0,
+          "subtitle": 0,
+          "attached_pic": 0
+        },
+        "duration_diff_seconds": 0.0,
+        "expected_video_codec": "hevc",
+        "output_video_codec": "hevc",
+        "output_pix_fmt": "yuv420p",
+        "output_bit_depth": 8
+      },
+      "decode_checks": [
+        {
+          "position": 0.0,
+          "timestamp_seconds": 0.0,
+          "ok": true,
+          "returncode": 0,
+          "stderr_tail": "",
+          "command": [
+            "<USER_HOME>\\Documents\\Tools\\Apps\\ffmpeg-8.1.2-full_build\\bin\\ffmpeg.EXE",
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-v",
+            "error",
+            "-ss",
+            "0.000",
+            "-i",
+            "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.partial.t_20261221_150322_ab2ce5b3.mkv",
+            "-t",
+            "1.0",
+            "-map",
+            "0:v:0",
+            "-f",
+            "null",
+            "-"
+          ]
+        },
+        {
+          "position": 0.5,
+          "timestamp_seconds": 2.475,
+          "ok": true,
+          "returncode": 0,
+          "stderr_tail": "",
+          "command": [
+            "<USER_HOME>\\Documents\\Tools\\Apps\\ffmpeg-8.1.2-full_build\\bin\\ffmpeg.EXE",
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-v",
+            "error",
+            "-ss",
+            "2.475",
+            "-i",
+            "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.partial.t_20261221_150322_ab2ce5b3.mkv",
+            "-t",
+            "1.0",
+            "-map",
+            "0:v:0",
+            "-f",
+            "null",
+            "-"
+          ]
+        },
+        {
+          "position": 0.95,
+          "timestamp_seconds": 4.702,
+          "ok": true,
+          "returncode": 0,
+          "stderr_tail": "",
+          "command": [
+            "<USER_HOME>\\Documents\\Tools\\Apps\\ffmpeg-8.1.2-full_build\\bin\\ffmpeg.EXE",
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-v",
+            "error",
+            "-ss",
+            "4.702",
+            "-i",
+            "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.partial.t_20261221_150322_ab2ce5b3.mkv",
+            "-t",
+            "1.0",
+            "-map",
+            "0:v:0",
+            "-f",
+            "null",
+            "-"
+          ]
+        }
+      ],
+      "stream_policy": {
+        "container": "mkv",
+        "muxer": "matroska",
+        "primary_video_index": 0,
+        "map_args": [
+          "-map",
+          "0:0"
+        ],
+        "codec_args": [],
+        "disposition_args": [],
+        "kept_video_indices": [
+          0
+        ],
+        "encoded_video_index": 0,
+        "copied_video_indices": [],
+        "copied_audio_indices": [],
+        "copied_subtitle_indices": [],
+        "copied_attachment_indices": [],
+        "copied_data_indices": [],
+        "attached_pic_indices": [],
+        "dropped_streams": [],
+        "chapters_args": [
+          "-map_chapters",
+          "-1"
+        ],
+        "metadata_args": [
+          "-map_metadata",
+          "0"
+        ],
+        "expected_counts": {
+          "video": 1,
+          "audio": 0,
+          "subtitle": 0,
+          "attachment": 0,
+          "data": 0,
+          "chapters": 0
+        },
+        "copied_chapters": false,
+        "notes": []
+      },
+      "container": "mkv",
+      "muxer": "matroska",
+      "temp_path": "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.partial.t_20261221_150322_ab2ce5b3.mkv",
+      "temp_size_bytes": 82719
+    },
+    "verification_plan": null,
+    "verification_result": null,
+    "expanded_plan": null,
+    "expanded_result": null,
+    "anomalies": [],
+    "anomaly_report_path": "<EXAMPLE_DATA>\\reports\\anomalies\\t_20261221_150322_ab2ce5b3.json",
+    "report_path": "<EXAMPLE_DATA>\\reports\\tasks\\t_20261221_150322_ab2ce5b3.json",
+    "error": null,
+    "warnings": [
+      "视频过短，无法生成与搜索样本完全不重叠的独立验证样本；已跳过独立验证并标记 completed_with_warnings。"
+    ],
+    "process": null,
+    "elapsed_seconds": 3.344,
+    "stats": {
+      "elapsed_before_seconds": 0.0,
+      "commit": {
+        "committed": true,
+        "final_path": "<EXAMPLE_OUTPUT>\\sdr_h264_avc.avenc.mkv",
+        "replaced_existing": false
+      },
+      "verification_skipped": true,
+      "satisfiable": false
+    }
+  }
+}

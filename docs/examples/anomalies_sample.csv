@@ -1,0 +1,1 @@
+task_id,input_path,output_path,encoder,quality_parameter,quality_value,target_vmaf,p5_minimum,verification_mean_vmaf,verification_p5_vmaf,verification_p1_vmaf,expanded_mean_vmaf,expanded_p5_vmaf,expanded_p1_vmaf,stage,segment_index,start_seconds,duration_seconds,segment_mean_vmaf,segment_p5_vmaf,reason,sampling_coverage,note
