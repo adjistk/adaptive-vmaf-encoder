@@ -279,6 +279,7 @@ class SampleMaterializer:
             or len(manifest.segments) != len(plan.segments)
         ):
             return None
+        dirty = False
         for cached, segment in zip(manifest.segments, plan.segments, strict=False):
             if cached.index != segment.index or abs(cached.start - segment.start) > 1e-6:
                 return None
@@ -287,6 +288,16 @@ class SampleMaterializer:
             ref_path = Path(cached.reference_path)
             if not ref_path.exists() or ref_path.stat().st_size <= 0:
                 return None
+            # 刷新历史清单中的估算 frame_count，避免片尾片段继续沿用旧值。
+            actual_frames = self.ffprobe.count_video_packets(ref_path)
+            if actual_frames is not None and actual_frames != cached.frame_count:
+                cached.frame_count = actual_frames
+                dirty = True
+        if dirty:
+            try:
+                atomic_write_json(path, manifest.model_dump(mode="json"))
+            except AvencError:
+                pass
         return manifest
 
     def materialize(
@@ -366,15 +377,15 @@ class SampleMaterializer:
         if not clip_path.exists() or clip_path.stat().st_size <= 0:
             return None
         try:
-            info = self.ffprobe.probe(clip_path)
+            info, packet_count = self.ffprobe.probe_with_packet_count(clip_path)
         except AvencError:
             return None
         video = info.primary_video
         if video is None:
             return None
-        # 优先使用实际 packet 计数（参考片段统一封装为 MKV，一帧一个 packet），
+        # 优先使用实际 packet 计数（片段统一封装为 MKV，一帧一个 packet），
         # 避免容器时长四舍五入导致片尾片段帧数被高估；不可用时再退回元数据估算。
-        frame_count = self.ffprobe.count_video_packets(clip_path) or video.nb_frames or (
+        frame_count = packet_count or video.nb_frames or (
             int(round(info.duration * video.fps)) if video.fps > 0 else 0
         )
         if frame_count <= 0:

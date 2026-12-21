@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import pytest
+
+from avenc.errors import AvencError, InputError
 from avenc.services.ffmpeg import (
     parse_encoder_help,
     parse_encoders_output,
@@ -134,14 +138,20 @@ def test_parse_hwaccels() -> None:
 
 
 class _StdoutRunner:
-    def __init__(self, stdout: str, returncode: int = 0) -> None:
+    def __init__(self, stdout: str, returncode: int = 0, *, timed_out: bool = False) -> None:
         self.stdout = stdout
         self.returncode = returncode
+        self.timed_out = timed_out
         self.commands: list[list[str]] = []
 
     def run(self, command: list[str], **kwargs: object) -> ProcessResult:
         self.commands.append(command)
-        return ProcessResult(command=command, returncode=self.returncode, stdout=self.stdout)
+        return ProcessResult(
+            command=command,
+            returncode=self.returncode,
+            stdout=self.stdout,
+            timed_out=self.timed_out,
+        )
 
 
 def test_ffprobe_count_video_packets_and_frames(tmp_path: Path) -> None:
@@ -160,3 +170,66 @@ def test_ffprobe_count_video_packets_and_frames(tmp_path: Path) -> None:
     assert probe_na.count_video_packets(clip) is None
     probe_failed = FFprobeService(_StdoutRunner("149\n", returncode=1), executable="ffprobe")  # type: ignore[arg-type]
     assert probe_failed.count_video_frames(clip) is None
+
+
+def test_ffprobe_count_strict_errors(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"x")
+
+    probe_missing = FFprobeService(_StdoutRunner(""), executable="ffprobe")  # type: ignore[arg-type]
+    probe_missing.executable = None
+    with pytest.raises(AvencError) as excinfo:
+        probe_missing.count_video_packets(clip, strict=True)
+    assert excinfo.value.code == "ffprobe_missing"
+    assert probe_missing.count_video_packets(clip) is None
+
+    probe = FFprobeService(_StdoutRunner("149\n"), executable="ffprobe")  # type: ignore[arg-type]
+    with pytest.raises(InputError) as excinfo:
+        probe.count_video_frames(tmp_path / "missing.mkv", strict=True)
+    assert excinfo.value.code == "input_missing"
+
+    probe_timeout = FFprobeService(_StdoutRunner("", timed_out=True), executable="ffprobe")  # type: ignore[arg-type]
+    with pytest.raises(AvencError) as excinfo:
+        probe_timeout.count_video_packets(clip, strict=True)
+    assert excinfo.value.code == "process_timeout"
+    assert probe_timeout.count_video_packets(clip) is None
+
+    probe_failed = FFprobeService(_StdoutRunner("149\n", returncode=1), executable="ffprobe")  # type: ignore[arg-type]
+    with pytest.raises(AvencError) as excinfo:
+        probe_failed.count_video_frames(clip, strict=True)
+    assert excinfo.value.code == "ffprobe_failed"
+
+
+def test_ffprobe_probe_with_packet_count(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"x")
+    payload = {
+        "format": {"format_name": "matroska,webm", "duration": "5.0"},
+        "streams": [
+            {
+                "index": 0,
+                "codec_type": "video",
+                "codec_name": "ffv1",
+                "width": 320,
+                "height": 240,
+                "pix_fmt": "yuv420p",
+                "r_frame_rate": "30/1",
+                "avg_frame_rate": "30/1",
+                "nb_read_packets": "149",
+                "disposition": {"attached_pic": 0},
+            }
+        ],
+    }
+    runner = _StdoutRunner(json.dumps(payload))
+    probe = FFprobeService(runner, executable="ffprobe")  # type: ignore[arg-type]
+    info, packets = probe.probe_with_packet_count(clip)
+    assert packets == 149
+    assert info.primary_video is not None
+    assert info.primary_video.codec_name == "ffv1"
+    assert "-count_packets" in runner.commands[0]
+    assert "-show_streams" in runner.commands[0]
+
+    payload["streams"][0]["nb_read_packets"] = "N/A"
+    probe_na = FFprobeService(_StdoutRunner(json.dumps(payload)), executable="ffprobe")  # type: ignore[arg-type]
+    _, packets_na = probe_na.probe_with_packet_count(clip)
+    assert packets_na is None

@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from avenc import __version__
 from avenc.core.sampler import (
+    SampleMaterializer,
     plan_expanded_samples,
     plan_search_samples,
     plan_verification_samples,
     search_segment_count,
 )
 from avenc.models.encode_config import SamplingConfig, default_config
-from avenc.models.sampling import SamplePlan, SampleSegment
+from avenc.models.media_info import MediaInfo, VideoStream
+from avenc.models.sampling import CachedSample, SampleManifest, SamplePlan, SampleSegment
+from avenc.paths import AppPaths
+from avenc.services.ffmpeg import FFmpegService
+from avenc.services.process_runner import ProcessRunner
 
 FP = "a" * 64
 
@@ -155,3 +164,122 @@ def test_sample_segment_overlap_helper() -> None:
     c = SampleSegment(index=2, start=14.9, duration=5.0)
     assert not a.overlaps(b)
     assert a.overlaps(c)
+
+
+def _clip_info(*, duration: float = 5.0, nb_frames: int | None = None) -> MediaInfo:
+    fps = 30000 / 1001
+    return MediaInfo(
+        path="clip.mkv",
+        duration=duration,
+        video_streams=[
+            VideoStream(
+                index=0,
+                codec_name="ffv1",
+                width=320,
+                height=240,
+                pix_fmt="yuv420p",
+                r_frame_rate="30000/1001",
+                avg_frame_rate="30000/1001",
+                fps=fps,
+                duration=duration,
+                nb_frames=nb_frames,
+            )
+        ],
+    )
+
+
+class _CombinedProbe:
+    def __init__(self, info: MediaInfo, packets: int | None) -> None:
+        self.info = info
+        self.packets = packets
+        self.combined_calls = 0
+        self.probe_calls = 0
+        self.count_calls = 0
+
+    def probe_with_packet_count(self, path: Path, *, timeout: float | None = None) -> tuple[MediaInfo, int | None]:
+        self.combined_calls += 1
+        return self.info, self.packets
+
+    def probe(self, path: Path, *, timeout: float | None = None) -> MediaInfo:
+        self.probe_calls += 1
+        raise AssertionError("不应再单独调用 probe")
+
+    def count_video_packets(self, path: Path, **kwargs: object) -> int | None:
+        self.count_calls += 1
+        raise AssertionError("不应再单独调用 count_video_packets")
+
+
+def test_validate_clip_uses_combined_probe_and_packet_count(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(b"x")
+    fake_probe = _CombinedProbe(_clip_info(duration=5.039), 149)
+    materializer = SampleMaterializer(
+        default_config(),
+        AppPaths.from_root(tmp_path / "data"),
+        ProcessRunner(),
+        FFmpegService(ProcessRunner(), "ffmpeg"),
+        fake_probe,  # type: ignore[arg-type]
+    )
+    validated = materializer._validate_clip(clip, 5.0)
+    assert validated is not None
+    assert validated[0] == 149
+    assert fake_probe.combined_calls == 1
+    assert fake_probe.probe_calls == 0
+    assert fake_probe.count_calls == 0
+
+
+class _ManifestCountProbe:
+    def __init__(self, counts: dict[str, int]) -> None:
+        self.counts = counts
+        self.calls = 0
+
+    def count_video_packets(self, path: Path, *, timeout: float | None = None, strict: bool = False) -> int | None:
+        self.calls += 1
+        return self.counts.get(str(path))
+
+
+def test_load_manifest_refreshes_stale_frame_count(tmp_path: Path) -> None:
+    config = default_config()
+    paths = AppPaths.from_root(tmp_path / "data")
+    plan = plan_search_samples(60.0, FP, config)
+    sample_dir = paths.sample_dir(plan.source_fingerprint)
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    counts: dict[str, int] = {}
+    segments: list[CachedSample] = []
+    for seg in plan.segments:
+        ref = sample_dir / f"ref_search_{seg.index:03d}.mkv"
+        ref.write_bytes(b"x")
+        counts[str(ref)] = 149
+        segments.append(
+            CachedSample(
+                index=seg.index,
+                start=seg.start,
+                duration=seg.duration,
+                frame_count=151,
+                reference_path=str(ref),
+            )
+        )
+    manifest = SampleManifest(
+        source_fingerprint=plan.source_fingerprint,
+        plan_fingerprint=plan.plan_fingerprint,
+        kind=plan.kind,
+        segment_duration=plan.segment_duration,
+        n_subsample=plan.n_subsample,
+        segments=segments,
+        created_at="2026-01-01T00:00:00.000+00:00",
+        tool_version=__version__,
+    )
+    materializer = SampleMaterializer(
+        config,
+        paths,
+        ProcessRunner(),
+        FFmpegService(ProcessRunner(), "ffmpeg"),
+        _ManifestCountProbe(counts),  # type: ignore[arg-type]
+    )
+    manifest_path = materializer.manifest_path(plan)
+    manifest_path.write_text(manifest.model_dump_json(), encoding="utf-8")
+    loaded = materializer.load_manifest(plan)
+    assert loaded is not None
+    assert all(seg.frame_count == 149 for seg in loaded.segments)
+    saved = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert all(seg["frame_count"] == 149 for seg in saved["segments"])

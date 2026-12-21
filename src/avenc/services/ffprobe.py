@@ -288,7 +288,9 @@ class FFprobeService:
         parts = first_line.split()
         return parts[2] if len(parts) >= 3 else first_line
 
-    def probe_raw(self, path: Path, *, timeout: float | None = None) -> dict[str, Any]:
+    def probe_raw(
+        self, path: Path, *, timeout: float | None = None, count_packets: bool = False
+    ) -> dict[str, Any]:
         if not self.executable:
             raise AvencError(
                 "ffprobe_missing",
@@ -307,8 +309,10 @@ class FFprobeService:
             "-show_format",
             "-show_streams",
             "-show_chapters",
-            str(path),
         ]
+        if count_packets:
+            command.append("-count_packets")
+        command.append(str(path))
         result: ProcessResult = self.runner.run(
             command, timeout=timeout or self.timeout, cancel_event=self.cancel_event
         )
@@ -341,13 +345,39 @@ class FFprobeService:
         raw = self.probe_raw(path, timeout=timeout)
         return parse_ffprobe_json(raw, path)
 
-    def count_video_packets(self, path: Path, *, timeout: float | None = None) -> int | None:
-        """统计视频流实际 packet 数（仅解封装，不解码）；失败返回 None。"""
-        return self._count_video_items(path, "-count_packets", "nb_read_packets", timeout=timeout)
+    def probe_with_packet_count(self, path: Path, *, timeout: float | None = None) -> tuple[MediaInfo, int | None]:
+        """一次 ffprobe 调用同时返回元数据与主视频流实际 packet 数（不可用时为 None）。"""
+        raw = self.probe_raw(path, timeout=timeout, count_packets=True)
+        info = parse_ffprobe_json(raw, path)
+        video = info.primary_video
+        packets: int | None = None
+        if video is not None:
+            for raw_stream in raw.get("streams") or []:
+                if isinstance(raw_stream, dict) and raw_stream.get("index") == video.index:
+                    packets = _to_int(raw_stream.get("nb_read_packets"))
+                    break
+        return info, packets
 
-    def count_video_frames(self, path: Path, *, timeout: float | None = None) -> int | None:
-        """统计视频流实际解码帧数（需要完整解码，开销较大，仅作权威兜底）；失败返回 None。"""
-        return self._count_video_items(path, "-count_frames", "nb_read_frames", timeout=timeout)
+    def count_video_packets(
+        self, path: Path, *, timeout: float | None = None, strict: bool = False
+    ) -> int | None:
+        """统计视频流实际 packet 数（仅解封装，不解码）。
+
+        strict=False 时执行失败返回 None，供调用方回退估算；
+        strict=True 时超时/执行失败抛出明确错误，无法解析计数时返回 None。
+        """
+        return self._count_video_items(
+            path, "-count_packets", "nb_read_packets", timeout=timeout, strict=strict
+        )
+
+    def count_video_frames(
+        self, path: Path, *, timeout: float | None = None, strict: bool = False
+    ) -> int | None:
+        """统计视频流实际解码帧数（需要完整解码，开销较大，仅作权威兜底）。
+
+        strict=False 时执行失败返回 None；strict=True 时超时/执行失败抛出明确错误。
+        """
+        return self._count_video_items(path, "-count_frames", "nb_read_frames", timeout=timeout, strict=strict)
 
     def _count_video_items(
         self,
@@ -356,8 +386,18 @@ class FFprobeService:
         field: str,
         *,
         timeout: float | None = None,
+        strict: bool = False,
     ) -> int | None:
-        if not self.executable or not path.exists():
+        if not self.executable:
+            if strict:
+                raise AvencError(
+                    "ffprobe_missing",
+                    "未找到 ffprobe；请安装 FFmpeg 或设置环境变量 AVENC_FFPROBE",
+                )
+            return None
+        if not path.exists():
+            if strict:
+                raise InputError("input_missing", f"输入文件不存在：{path}", details={"path": str(path)})
             return None
         command = [
             self.executable,
@@ -377,7 +417,26 @@ class FFprobeService:
         )
         if result.cancelled:
             raise AvencError("cancelled", f"ffprobe 计数被取消：{path}")
-        if result.timed_out or not result.ok:
+        if result.timed_out:
+            if strict:
+                raise AvencError(
+                    "process_timeout",
+                    f"ffprobe 计数超时：{path}",
+                    details={"path": str(path), "command": command},
+                )
+            return None
+        if not result.ok:
+            if strict:
+                raise AvencError(
+                    "ffprobe_failed",
+                    f"ffprobe 无法统计视频帧数（退出码 {result.returncode}）：{path}",
+                    details={
+                        "path": str(path),
+                        "returncode": result.returncode,
+                        "failure_category": result.failure_category,
+                        "stderr": result.stderr_tail[-4000:],
+                    },
+                )
             return None
         for line in result.stdout.splitlines():
             value = line.strip()

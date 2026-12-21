@@ -232,8 +232,10 @@ class BaseVmafEvaluator:
                     "reference_time_base": ref_video.time_base,
                 },
             )
-        dist_frames = estimate_frame_count(distorted)
-        ref_frames = estimate_frame_count(reference)
+        # 仅在双侧都有可靠 nb_frames 时做帧数拦截；缺失时交给评分后的分层计数校验，
+        # 避免容器时长估算误差造成前置误报。
+        dist_frames = dist_video.nb_frames if dist_video.nb_frames and dist_video.nb_frames > 0 else None
+        ref_frames = ref_video.nb_frames if ref_video.nb_frames and ref_video.nb_frames > 0 else None
         if dist_frames is not None and ref_frames is not None and abs(dist_frames - ref_frames) > 1:
             raise EvaluatorError(
                 "vmaf_frame_count_mismatch",
@@ -396,15 +398,7 @@ class BaseVmafEvaluator:
         if reference_path is None or distorted_path is None:
             return None, None
         counter = self.ffprobe.count_video_frames if decoded else self.ffprobe.count_video_packets
-        counts: list[int | None] = []
-        for path in (reference_path, distorted_path):
-            try:
-                counts.append(counter(path))
-            except AvencError as exc:
-                if exc.code in ("cancelled", "interrupted"):
-                    raise
-                counts.append(None)
-        return counts[0], counts[1]
+        return counter(reference_path, strict=True), counter(distorted_path, strict=True)
 
     @staticmethod
     def _frame_alignment_confirmed(
@@ -413,14 +407,14 @@ class BaseVmafEvaluator:
         reference_count: int | None,
         distorted_count: int | None,
     ) -> bool:
-        """参考/失真实际计数一致，且与 VMAF 实际评分帧数自洽时确认时间线对齐。"""
+        """参考/失真实际计数完全一致，且与 VMAF 实际评分帧数精确自洽时确认时间线对齐。"""
         if reference_count is None or distorted_count is None:
             return False
         if reference_count <= 0 or distorted_count <= 0:
             return False
-        if abs(reference_count - distorted_count) > 1:
+        if reference_count != distorted_count:
             return False
-        return abs(actual - expected_scored_frames(distorted_count, n_subsample)) <= 1
+        return actual == expected_scored_frames(distorted_count, n_subsample)
 
     def _check_scored_frame_count(
         self,
@@ -452,6 +446,18 @@ class BaseVmafEvaluator:
         )
         if self._frame_alignment_confirmed(actual, n_subsample, ref_decoded, dist_decoded):
             return
+        counts = {
+            "reference_packets": ref_packets,
+            "distorted_packets": dist_packets,
+            "reference_decoded_frames": ref_decoded,
+            "distorted_decoded_frames": dist_decoded,
+        }
+        if any(value is None for value in counts.values()):
+            raise EvaluatorError(
+                "ffprobe_failed",
+                "无法通过 packet 计数或解码计数确认参考/失真片段帧对齐",
+                details={"actual": actual, "expected": expected, "total_estimate": total, **counts},
+            )
         raise EvaluatorError(
             "vmaf_frame_count_mismatch",
             f"VMAF 参与评分帧数 {actual} 与期望 {expected} 不一致（总帧数≈{total}，n_subsample={n_subsample}）",
@@ -460,10 +466,7 @@ class BaseVmafEvaluator:
                 "expected": expected,
                 "total_estimate": total,
                 "n_subsample": n_subsample,
-                "reference_packets": ref_packets,
-                "distorted_packets": dist_packets,
-                "reference_decoded_frames": ref_decoded,
-                "distorted_decoded_frames": dist_decoded,
+                **counts,
             },
         )
 
