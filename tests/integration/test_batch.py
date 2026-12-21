@@ -38,6 +38,8 @@ def _make_bars(ffmpeg_bin: str, out: Path, duration: float) -> Path:
         "16",
         "-pix_fmt",
         "yuv420p",
+        "-colorspace",
+        "smpte170m",
         str(out),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)

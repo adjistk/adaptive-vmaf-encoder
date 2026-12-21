@@ -47,6 +47,8 @@ def _make_video(ffmpeg_bin: str, out: Path, duration: float, source: str = "test
         "16",
         "-pix_fmt",
         "yuv420p",
+        "-colorspace",
+        "smpte170m",
         "-c:a",
         "aac",
         "-b:a",

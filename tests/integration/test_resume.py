@@ -134,6 +134,8 @@ def _make_bars(ffmpeg_bin: str, out: Path, duration: float) -> Path:
         "16",
         "-pix_fmt",
         "yuv420p",
+        "-colorspace",
+        "smpte170m",
         "-c:a",
         "aac",
         "-b:a",
