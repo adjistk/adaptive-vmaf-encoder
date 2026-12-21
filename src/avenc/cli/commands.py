@@ -34,6 +34,8 @@ from avenc.paths import AppPaths
 from avenc.services.ffprobe import FFprobeService
 from avenc.services.fingerprint import sha256_file
 from avenc.services.process_runner import ProcessRunner
+from avenc.viewer.analyze import build_model, load_tasks
+from avenc.viewer.render import write_report_html
 
 SUCCESS_STATUSES = (TaskStatus.COMPLETED, TaskStatus.COMPLETED_WITH_WARNINGS)
 
@@ -850,6 +852,53 @@ def anomalies_command(
                 console.print(table)
             else:
                 out.info("没有异常记录。")
+    except AvencError as exc:
+        out.emit_error(exc)
+        raise typer.Exit(code=exc.exit_code) from exc
+
+
+# ---------------------------------------------------------------------------
+# report web
+# ---------------------------------------------------------------------------
+report_app = typer.Typer(help="报告与可视化")
+
+
+@report_app.command("web")
+def report_web_command(
+    ctx: typer.Context,
+    output: Path = typer.Option(
+        Path("avenc-tasks.html"), "--output", "-o", help="输出 HTML 文件路径"
+    ),
+    task_ids: list[str] | None = typer.Option(
+        None, "--task", help="只分析指定 task_id，可重复指定"
+    ),
+    json_output: bool = typer.Option(False, "--json", help="输出机器可读 JSON"),
+) -> None:
+    """生成可离线打开的任务分析可视化网页（单文件 HTML）。"""
+    out = Output(json_output)
+    try:
+        _config, paths = _state(ctx).load()
+        if task_ids:
+            missing = [tid for tid in task_ids if not paths.task_path(tid).exists()]
+            if missing:
+                raise AvencError("task_not_found", f"任务不存在：{', '.join(missing)}")
+        raw_tasks = load_tasks(paths.tasks_dir, task_ids)
+        if not raw_tasks:
+            raise AvencError("task_not_found", f"未找到可分析的任务 JSON：{paths.tasks_dir}")
+        model = build_model(raw_tasks)
+        written = write_report_html(model, output.expanduser().resolve())
+        payload: dict[str, Any] = {
+            "ok": True,
+            "output_path": str(written),
+            "task_count": len(raw_tasks),
+            "summary": model["summary"],
+        }
+        out.result(
+            payload,
+            lambda data: out.out_console.print(
+                f"已生成任务分析网页：{data['output_path']}（共 {data['task_count']} 个任务）"
+            ),
+        )
     except AvencError as exc:
         out.emit_error(exc)
         raise typer.Exit(code=exc.exit_code) from exc

@@ -104,9 +104,15 @@ avenc anomalies --export reports/anomalies.csv
 # 恢复被中断的任务
 avenc resume <task_id>
 avenc resume --all --json
+
+# 生成可离线打开的任务分析可视化网页
+avenc report web -o avenc-tasks.html
+avenc report web --task <task_id> -o report.html --json
 ```
 
 默认输出文件名为 `<原文件名>.avenc.<扩展名>`，放在输入文件同目录；也可用 `--output` / `--output-dir` 指定位置。
+
+`avenc report web` 会读取 `state/tasks/*.json`（默认扫描全部历史任务），把结论、阶段时间线、搜索候选曲线、验证对比、逐段 VMAF、异常清单与编码命令内联为单个 HTML 文件，浏览器直接打开即可，无需联网或启动服务；设计说明见 [docs/task-analysis-web-blueprint.md](docs/task-analysis-web-blueprint.md)。
 
 > 输出容器只支持 `.mkv`、`.mp4`、`.m4v`、`.mov`。输入是 `.avi`、`.ts` 等格式时，请显式指定输出文件，例如 `--output out.mkv`。
 
@@ -126,6 +132,7 @@ avenc resume --all --json
 | `history` | 列出历史任务 | `--limit`（默认 20，最大 1000）、`--json` |
 | `task show TASK_ID` | 查看单个任务的状态、候选、验证结果、状态历史 | `--json` |
 | `anomalies [TASK_ID]` | 查看抽样发现的质量异常 | `--export PATH`、`--json` |
+| `report web` | 根据任务 JSON 生成可离线打开的任务分析可视化网页（单文件 HTML） | `--output/-o PATH`（默认 `avenc-tasks.html`）、`--task TASK_ID`（可重复）、`--json` |
 | `version` | 显示版本 | `--json` |
 
 通用约定：

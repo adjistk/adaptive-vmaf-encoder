@@ -77,10 +77,11 @@ avenc encode "D:\videos\input.mkv" --dry-run --json
 # 批量处理
 avenc batch "D:\videos" --output "D:\videos_encoded" --recursive --json
 
-# 异常导出与中断恢复
+# 异常导出、中断恢复与任务分析网页
 avenc anomalies --export "D:\reports\anomalies.csv"
 avenc resume <task_id> --json
 avenc resume --all --json
+avenc report web -o avenc-tasks.html
 ```
 
 ## 5. Windows 平台注意事项

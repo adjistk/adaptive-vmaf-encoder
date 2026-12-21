@@ -15,6 +15,7 @@ from avenc.cli.commands import (
     encode_command,
     history_command,
     inspect_command,
+    report_app,
     resume_command,
     task_app,
     version_command,
@@ -62,6 +63,7 @@ app.command("resume")(resume_command)
 app.command("history")(history_command)
 app.command("anomalies")(anomalies_command)
 app.add_typer(task_app, name="task")
+app.add_typer(report_app, name="report")
 
 
 def main(argv: list[str] | None = None) -> None:

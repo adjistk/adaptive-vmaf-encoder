@@ -77,11 +77,12 @@ avenc encode input.mkv --output out/input.avenc.mkv --overwrite
 # 预览，不编码、不创建任务
 avenc encode input.mkv --dry-run --json
 
-# 批量处理、异常导出与恢复
+# 批量处理、异常导出、恢复与任务分析网页
 avenc batch ./input --output ./output --recursive --json
 avenc anomalies --export reports/anomalies.csv
 avenc resume <task_id> --json
 avenc resume --all --json
+avenc report web -o avenc-tasks.html
 ```
 
 ## 6. macOS 平台注意事项
