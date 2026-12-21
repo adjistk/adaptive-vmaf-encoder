@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -21,7 +22,9 @@ def test_help_lists_commands() -> None:
 def test_doctor_help() -> None:
     result = runner.invoke(app, ["doctor", "--help"])
     assert result.exit_code == 0
-    assert "--json" in result.output
+    # GitHub Actions 下 Typer 会强制输出 ANSI 样式，"--json" 可能被转义序列拆开
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "--json" in plain
 
 
 def test_version_command() -> None:
