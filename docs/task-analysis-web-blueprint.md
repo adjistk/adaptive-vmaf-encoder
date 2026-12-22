@@ -32,22 +32,30 @@
 | 分析维度 | 任务 JSON 字段 | 派生指标 |
 |---|---|---|
 | 结论 | `status`、`error{code,message,hint}`、`warnings[]`、`stats.satisfiable` | 状态分类（成功/带告警/失败/其他终态）、错误码 |
-| 时间线 | `transitions[]`、`created_at`、`updated_at`、`elapsed_seconds`、`attempts` | 每个阶段的起止时间与耗时（相邻 transition 时间差）、耗时占比、重试次数 |
-| 输入信息 | `input_path`、`input_info`、`config_snapshot` | 分辨率、编码、像素格式、帧率、时长、流数量、质量阈值 |
+| 时间线 | `transitions[]`、`created_at`、`updated_at`、`elapsed_seconds`、`attempts` | 每个阶段的起止时间与耗时（相邻 transition 时间差）、耗时占比、重试次数、进入该阶段的原因（transition 自身 `reason`）、异常转换备注 |
+| 输入信息 | `input_path`、`input_info`、`config_snapshot` | 分辨率、原视频编码（`input_info.video_streams[0].codec_name`）、像素格式、帧率、时长、流数量、质量阈值、原文件大小（`input_info.size`） |
 | 抽样覆盖 | `sample_plan`、`verification_plan`、`expanded_plan` | 片段数、抽样总时长、覆盖率 = 抽样时长 / 输入时长 |
-| 质量搜索 | `search_result` | 候选 Q 序列（mean/p5/p1/码率/字节/是否缓存/失败原因）、是否命中目标、搜索耗时、`bounds`、`search_verify_diff` |
-| 正式编码与校验 | `full_encode_command`、`output_validation`、`stats.encoder_preflight`、`stats.commit` | 各项布尔校验是否全部通过、`failures[]`、解码检查位置与结果、命令参数列表 |
+| 质量搜索 | `search_result`、`sample_plan.manifest.segments[].reference_path` | 候选 Q 序列（mean/p5/p1/码率/编码后样本字节/是否缓存/失败原因）、是否命中目标、搜索耗时、`bounds`、`search_verify_diff`、原始样本大小（参考片段文件大小之和，生成报告时统计） |
+| 正式编码与校验 | `full_encode_command`、`output_validation`、`stats.encoder_preflight`、`stats.commit` | 目标视频编码（`checks.output_video_codec` / `expected_video_codec`）、各项布尔校验是否全部通过、`failures[]`、解码检查位置与结果、命令参数列表、目标文件大小（`output_validation.temp_size_bytes`）、压缩率 = 目标文件大小 / 原文件大小 |
 | 独立验证 | `verification_result`、`expanded_result` | 聚合 mean/p5/p1、逐段 VMAF、`trigger_reasons`、`passed`、异常数、与目标的差值 |
 | 异常 | `anomalies[]`、`anomaly_report_path` | 按 `stage` 与原因代码聚合、异常片段位置分布 |
 | 命令 | `full_encode_command`、`output_validation.decode_checks[].command` | 命令展示与复制 |
 
 ### 2.3 派生指标口径（必须与核心代码一致）
 
-- **阶段耗时**：第 i 条 transition 的 `to_status` 表示进入的阶段，其耗时 = 第 i+1 条 transition 的时间戳 − 第 i 条时间戳；最后一条按 `updated_at` 计算（通常接近 0）。
+- **阶段耗时**：第 i 条 transition 的 `to_status` 表示进入的阶段，其耗时 = 第 i+1 条 transition 的时间戳 − 第 i 条时间戳；最后一条按 `updated_at` 计算（通常接近 0）。每条阶段的 `reason` 取该 transition 自身的原因（即进入该阶段的原因）。
+- **阶段异常备注**：正常阶段推进/完成原因集合为 `probe input`、`materialize reference samples`、`quality search`、`full encode + output validation`、`independent verification`、`expanded verification`、`completed`；若某阶段的进入原因不在此集合（如错误码、`forced:*`、`batch_interrupted_before_start`、自定义补算说明等），在「阶段」列的该阶段名称下方以备注展示中文原因，不再单独设置「完成原因」列。
 - **时间戳**：任务 JSON 全部为 UTC（`+00:00`），前端统一换算为本地时间展示，并保留原始值提示。
+- **视频编码**：原视频编码取 `input_info.video_streams[0].codec_name`；目标视频编码优先取 `output_validation.checks.output_video_codec`，缺失时回退 `expected_video_codec`，再回退按编码器映射（`hevc_nvenc` / `hevc_videotoolbox` → `hevc`，`av1_nvenc` → `av1`）。
 - **搜索约束**：`config_snapshot.quality.target_vmaf`（默认 95）、`p5_minimum`（默认 90）、`tolerance`（默认 0.3）；候选是否通过直接读候选自身的 `passed` 与 `fail_reasons`，不在前端重算。
 - **验证约束**：直接读 `verification_result.passed` / `expanded_result.passed` 与 `trigger_reasons`，不在前端重算。
 - **帧数**：`manifest.segments[].frame_count` 是片段原始帧数；`aggregate.frame_count` 是参与评分的帧数（受 `n_subsample` 影响）。
+- **文件大小与压缩率**：原文件大小取 `input_info.size`；目标文件大小取 `output_validation.temp_size_bytes`（原子提交重命名后即最终输出文件大小，缺失时显示「—」）；压缩率 = 目标文件大小 / 原文件大小 × 100%，前端同时标注相对原文件减少/增加的百分比。
+- **质量搜索候选码率与样本大小**：取搜索阶段候选的抽样编码结果。`avg_bitrate_kbps = sum(segment_bytes) × 8 / total_duration / 1000`；`sample_bytes = sum(segment_bytes)`，即选定 Q 下编码后的搜索抽样片段（仅视频流）总大小，不是参考片段，也不是正式输出文件；候选表列名为「编码后样本大小」。
+- **原始样本大小**：取 `sample_plan.manifest.segments[].reference_path` 指向的参考片段（FFV1 无损）文件大小之和，在 `load_tasks()` 读取任务时通过 `stat()` 计算并写入分析模型 `search.reference_sample_bytes`（文件缺失时返回 `null`）；在候选表表头以「（原始样本大小 …）」备注。
+- **失败原因格式**：候选表将 `mean_vmaf 94.765 < target_vmaf 95.0`、`p5_vmaf 89.815 < p5_minimum 90.0` 这类失败原因格式化为 `mean_vmaf(94.765 < 95.0) p5_vmaf(89.815 < 90.0)`；无法匹配的文本保持原文。
+- **验证与异常中文展示**：阶段名 `search` / `verification` / `expanded_verification` 分别映射为「质量搜索」「独立验证」「扩抽验证」；触发原因与异常原因代码 `verification_mean_below_target`、`verification_p5_below_minimum`、`segment_spread_too_large`、`search_verify_diff_too_large`、`anomalous_segments_detected`、`segment_mean_below_target`、`segment_p5_below_minimum` 等映射为中文，保留原始数值与比较表达式，未知代码回退原文，`title` 保留原始字符串。
+- **阶段中文展示**：`transitions[].to_status` 与 `reason` 在前端映射为中文展示（未知值回退显示原文，表格单元格与备注 `title` 保留原始值）。
 - **`satisfiable`**：沿用 `reports.py` 的保守口径，独立验证不通过即视为不满足。
 
 ## 3. 页面信息架构
@@ -60,14 +68,14 @@
 
 ### 3.2 任务详情区（自上而下）
 
-1. **结论卡片**：状态徽标、任务 ID、输入/输出路径、编码器与 Q 值、总耗时；若有 `error` 显示错误码/消息/建议，若有 `warnings` 显示告警条。
-2. **KPI 卡片**：搜索 mean VMAF、验证 mean VMAF、扩抽 mean VMAF（缺失显示「未执行」）、选定 Q、平均码率（kbps）、总耗时、验证触发原因数。
-3. **阶段时间线**：横向堆叠条展示各阶段耗时占比，下方表格列出阶段、原因、开始/结束时间、耗时。
+1. **结论卡片**：状态徽标、任务 ID、输入/输出路径、原文件大小、目标文件大小、压缩率（并标注较原文件减少/增加的百分比）、编码器、原视频编码、目标视频编码、Q 值、总耗时；若有 `error` 显示错误码/消息/建议，若有 `warnings` 显示告警条。
+2. **KPI 卡片**：搜索 mean VMAF、验证 mean VMAF、扩抽 mean VMAF（缺失显示「未执行」）、搜索轮次、异常项；若缺失选定候选则显示「无搜索结果」。
+3. **阶段时间线**（采用方案 3「优化表格」排版）：横向堆叠条展示各阶段耗时占比，下方表格列为阶段、耗时、开始、结束、attempt；阶段名（`probing` 等）以中文展示，未知值回退原文，单元格 `title` 保留原始值；耗时列左对齐，并附带相对最长阶段的比例条；时间使用紧凑格式（月-日 时:分:秒，等宽字体）；不再显示「完成原因」列，仅当某阶段的进入原因不属于正常阶段推进/完成（如错误码、强制兜底、批处理中断等）时，在该阶段行的「阶段」列中以「备注：…」形式展示中文原因。
 4. **质量搜索过程**：
-   - 折线/散点图：X 轴为 Q，Y 轴为 VMAF；两条序列为 mean 与 p5，标注目标线（`target_vmaf`）与下限线（`p5_minimum`），选中候选高亮，悬停显示码率/字节/耗时。
-   - 候选明细表：Q、mean、p5、p1、码率、样本大小、是否通过、是否缓存、失败原因。
-5. **独立验证对比**：`verification` 与 `expanded_verification` 两张卡片，展示 mean/p5/p1 与阈值对照、`passed`、`trigger_reasons`、`search_verify_diff`、耗时；下方为逐段 VMAF 柱状图（支持在 verification / expanded 之间切换），柱子按阈值着色。
-6. **异常清单**：按 `stage` 与原因代码聚合的计数，以及明细表（阶段、片段序号、起止时间、mean/p5/p1、原因、n_subsample）。
+   - 折线/散点图：X 轴为 Q，Y 轴为 VMAF；Y 轴范围收紧为 `min(候选最小 VMAF, 85) ~ 100`，刻度间隔固定为 5，最小刻度为下界向下取整到 5 的倍数且小于等于该下界（例如下界为 82 时，Y 轴刻度为 80、85、90、95、100）；超出该范围的目标线/下限线不绘制；两条序列为 mean 与 p5，标注目标线（`target_vmaf`）与下限线（`p5_minimum`），选中候选高亮，悬停显示码率/字节/耗时。
+   - 候选明细表：Q、mean、p5、p1、码率、编码后样本大小（表头备注「原始样本大小 …」）、是否通过、是否缓存、失败原因（格式化为 `mean_vmaf(94.765 < 95.0) p5_vmaf(89.815 < 90.0)`）。
+5. **独立验证对比**：两张卡片分别对应独立验证（`verification`）与扩抽验证（`expanded_verification`），展示 mean/p5/p1 与阈值对照、`passed`、中文触发原因、`search_verify_diff`、耗时；下方为逐段 VMAF 柱状图（支持在独立验证 / 扩抽验证之间切换），柱子按阈值着色。
+6. **异常清单**：按阶段与原因代码聚合的计数（阶段与代码均中文展示），以及明细表（阶段、片段序号、起止时间、mean/p5/p1、中文原因、n_subsample）。
 7. **编码与输出校验**：`encoder_preflight`、`commit`、`checks` 布尔项网格（失败项高亮）、`failures[]`、解码检查列表。
 8. **命令面板**：`full_encode_command` 以可复制文本展示；解码检查命令折叠展示。
 9. **原始数据**：可折叠的原始任务 JSON（用于深度排查）。
@@ -138,9 +146,14 @@ render.build_report_html(model) ──► 读取模板/静态资源 ──► �
       "error": {"code": "vmaf_frame_count_mismatch", "message": "...", "hint": "..."},
       "warnings": [],
       "quality": {"target_vmaf": 95.0, "tolerance": 0.3, "p5_minimum": 90.0, "p1_minimum": null},
-      "input": {"duration": 600.7, "width": 1920, "height": 1080, "pix_fmt": "yuv420p10le", "fps": 29.97},
-      "phases": [{"phase": "probing", "duration_seconds": 0.2, "reason": "materialize reference samples"}],
+      "input": {"duration": 600.7, "width": 1920, "height": 1080, "video_codec": "hevc", "pix_fmt": "yuv420p10le", "fps": 29.97, "size": 337030891},
+      "output_size": 264976468,
+      "compression_ratio": 0.7862,
+      "target_video_codec": "hevc",
+      "phases": [{"phase": "probing", "duration_seconds": 0.2, "reason": "probe input"}],
       "search": {"status": "found", "attempts": 6, "max_attempts": 8, "selected_quality": 54.0,
+                 "reference_sample_bytes": 851899125,
+                 "selected": {"quality_value": 54.0, "sample_bytes": 11617220, "avg_bitrate_kbps": 2323.444},
                  "candidates": [{"quality_value": 45.0, "mean_vmaf": 90.36, "p5_vmaf": 86.06,
                                  "avg_bitrate_kbps": 1367.8, "passed": false}]},
       "verification": {"passed": false, "mean_vmaf": 96.24, "trigger_reasons": ["..."],
@@ -148,7 +161,7 @@ render.build_report_html(model) ──► 读取模板/静态资源 ──► �
       "expanded": null,
       "anomalies": {"total": 5, "groups": [{"stage": "verification", "code": "segment_mean_below_target", "count": 5}],
                     "items": []},
-      "output_validation": {"checks_ok": true, "failures": [], "decode_checks": []},
+      "output_validation": {"checks_ok": true, "video_codec": "hevc", "failures": [], "decode_checks": []},
       "commands": {"full_encode": ["ffmpeg", "..."]},
       "raw": {}
     }

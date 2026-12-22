@@ -24,6 +24,143 @@
 
   var PHASE_COLORS = ['#3b82f6', '#0ea5e9', '#14b8a6', '#8b5cf6', '#f59e0b', '#ef4444', '#64748b', '#22c55e'];
 
+  var PHASE_LABELS = {
+    queued: '排队中',
+    probing: '探测输入',
+    sampling: '生成参考抽样',
+    searching: '质量搜索',
+    encoding: '正式编码',
+    verifying: '独立验证',
+    expanded_verification: '扩抽验证',
+    completed: '已完成',
+    completed_with_warnings: '带告警完成',
+    quality_target_unreachable: '质量目标不可达',
+    search_unstable: '搜索不稳定',
+    failed: '失败',
+    interrupted: '已中断',
+    cancelled: '已取消'
+  };
+
+  var REASON_LABELS = {
+    'probe input': '探测输入信息',
+    'materialize reference samples': '生成参考抽样片段',
+    'quality search': '执行质量搜索',
+    'full encode + output validation': '正式编码并校验输出',
+    'independent verification': '执行独立验证',
+    'expanded verification': '执行扩抽验证',
+    'finalize verification': '完成验证并收尾',
+    'completed': '流程完成',
+    'vmaf_frame_count_mismatch': 'VMAF 帧数不匹配',
+    'recomputed expanded verification after frame-count fix': '修复帧数估算后重新计算扩抽验证',
+    'batch_interrupted_before_start': '批处理开始前被中断',
+    'resume': '恢复任务',
+    'preflight': '执行预检',
+    'quality_target_unreachable': '质量目标不可达',
+    'search_unstable': '搜索不稳定',
+    'search_failed': '搜索失败',
+    'no_candidates': '没有可用候选',
+    'output_validation_failed': '输出校验未通过',
+    'output_missing': '未生成输出文件',
+    'output_empty': '输出文件为空',
+    'encoder_preflight_failed': '编码器预检失败',
+    'decode_check_failed': '解码检查失败',
+    'ffmpeg_failed': 'FFmpeg 执行失败',
+    'ffprobe_failed': 'FFprobe 探测失败',
+    'process_timeout': '进程超时',
+    'interrupted': '任务被中断',
+    'cancelled': '任务已取消',
+    'internal_error': '内部错误'
+  };
+
+  var NORMAL_REASONS = {
+    'probe input': true,
+    'materialize reference samples': true,
+    'quality search': true,
+    'full encode + output validation': true,
+    'independent verification': true,
+    'expanded verification': true,
+    'completed': true
+  };
+
+  function phaseLabel(phase) {
+    return PHASE_LABELS[phase] || phase || '—';
+  }
+
+  function reasonLabel(reason) {
+    var text = String(reason == null ? '' : reason);
+    if (!text) return '—';
+    if (REASON_LABELS[text]) return REASON_LABELS[text];
+    if (text.indexOf('forced:') === 0) {
+      var code = text.slice(7);
+      return '强制终止：' + (REASON_LABELS[code] || code);
+    }
+    return text;
+  }
+
+  var STAGE_LABELS = {
+    search: '质量搜索',
+    verification: '独立验证',
+    expanded_verification: '扩抽验证'
+  };
+
+  var VERIFY_REASON_LABELS = {
+    verification_mean_below_target: '验证平均 VMAF 低于目标',
+    verification_p5_below_minimum: '验证 p5 VMAF 低于下限',
+    segment_spread_too_large: '片段间 VMAF 离散度过大',
+    search_verify_diff_too_large: '搜索与验证均值差异过大',
+    anomalous_segments_detected: '检测到异常片段',
+    segment_mean_below_target: '片段平均 VMAF 低于目标',
+    segment_p5_below_minimum: '片段 p5 VMAF 低于下限'
+  };
+
+  function stageLabel(stage) {
+    return STAGE_LABELS[stage] || stage || '—';
+  }
+
+  function verifyReasonLabel(code) {
+    return VERIFY_REASON_LABELS[code] || code;
+  }
+
+  function translateTriggerReason(reason) {
+    var text = String(reason == null ? '' : reason);
+    var idx = text.indexOf(':');
+    if (idx < 0) return text;
+    var code = text.slice(0, idx).trim();
+    var detail = text.slice(idx + 1).trim();
+    var label = VERIFY_REASON_LABELS[code];
+    if (!label) return text;
+    if (code === 'anomalous_segments_detected') return label + '：' + detail + ' 个';
+    return label + '：' + detail;
+  }
+
+  function translateAnomalyReason(reason) {
+    var text = String(reason == null ? '' : reason);
+    var parts = text.split(';').map(function (part) { return part.trim(); }).filter(function (part) { return !!part; });
+    if (!parts.length) return text;
+    return parts.map(function (part) {
+      var m = part.match(/^([A-Za-z0-9_]+)\s*(?:\((.*)\)|:(.*))?$/);
+      if (!m) return part;
+      var code = m[1];
+      var parenDetail = m[2];
+      var colonDetail = m[3];
+      var label = VERIFY_REASON_LABELS[code];
+      if (!label) return part;
+      if (parenDetail != null) return label + '（' + parenDetail + '）';
+      if (colonDetail != null) {
+        if (code === 'anomalous_segments_detected') return label + '：' + colonDetail.trim() + ' 个';
+        return label + '：' + colonDetail.trim();
+      }
+      return label;
+    }).join('；');
+  }
+
+  function formatFailReason(reason) {
+    var text = String(reason == null ? '' : reason);
+    var m = text.match(/^(\w+)\s+([-\d.]+)\s*([<>]=?)\s*(\w+)\s+([-\d.]+)$/);
+    if (m) return m[1] + '(' + m[2] + ' ' + m[3] + ' ' + m[5] + ')';
+    return text;
+  }
+
   function esc(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;')
@@ -158,13 +295,24 @@
 
   function renderHeaderCard(t) {
     var q = t.quality || {};
+    var ratioText = '—';
+    if (t.compression_ratio != null) {
+      var delta = (1 - t.compression_ratio) * 100;
+      ratioText = fmt(t.compression_ratio * 100, 1) + '%' +
+        ' <span class="hint">（' + (delta >= 0 ? '较原文件减少 ' : '较原文件增加 ') + fmt(Math.abs(delta), 1) + '%）</span>';
+    }
     var html = '<section class="card">' +
       '<h2>' + esc(t.input.name || t.task_id) + ' ' + badge(t.status) +
       ' <span class="hint mono">' + esc(t.task_id) + '</span></h2>' +
       '<div class="kv-grid">' +
       kv('输入路径', '<span class="mono">' + esc(t.input.path || '—') + '</span>') +
       kv('输出路径', '<span class="mono">' + esc(t.output_path || '—') + '</span>') +
+      kv('原文件大小', esc(fmtBytes(t.input.size))) +
+      kv('目标文件大小', esc(fmtBytes(t.output_size))) +
+      kv('压缩率', ratioText) +
       kv('编码器', esc(t.encoder || '—')) +
+      kv('原视频编码', esc(t.input.video_codec || '—')) +
+      kv('目标视频编码', esc(t.target_video_codec || '—')) +
       kv('质量参数', esc((t.encoder_quality_param || '—') + ' = ' + (t.search && t.search.selected_quality != null ? t.search.selected_quality : '—'))) +
       kv('像素格式 / 后端', esc((t.pix_fmt || '—') + ' / ' + (t.vmaf_backend || '—'))) +
       kv('目标阈值', 'mean ≥ ' + fmt(q.target_vmaf, 1) + ' / p5 ≥ ' + fmt(q.p5_minimum, 1)) +
@@ -197,8 +345,6 @@
     html += metric('扩抽 mean VMAF', exp ? fmt(exp.mean_vmaf) : '—',
       exp ? 'p5 ' + fmt(exp.p5_vmaf) + ' · ' + (exp.passed ? '通过' : '未通过') : '未执行 / 无结果',
       exp ? vmafCls(exp.mean_vmaf, q.target_vmaf, q.p5_minimum) : '');
-    html += metric('平均码率', sel && sel.avg_bitrate_kbps != null ? fmt(sel.avg_bitrate_kbps, 0) + ' kbps' : '—',
-      sel && sel.sample_bytes != null ? '样本 ' + fmtBytes(sel.sample_bytes) : '', '');
     html += metric('搜索轮次', s ? (s.attempts != null ? s.attempts : '—') + ' / ' + (s.max_attempts != null ? s.max_attempts : '—') : '—',
       s && s.status ? s.status : '', '');
     html += metric('异常项', t.anomalies && t.anomalies.total != null ? t.anomalies.total : '—',
@@ -220,22 +366,32 @@
       var pct = ((p.duration_seconds || 0) / total) * 100;
       if (pct > 0) {
         bar += '<div class="phase-seg" style="width:' + pct.toFixed(2) + '%;background:' + color + '" title="' +
-          esc(p.phase + ' ' + fmtDur(p.duration_seconds)) + '"></div>';
+          esc(phaseLabel(p.phase) + ' ' + fmtDur(p.duration_seconds)) + '"></div>';
       }
       legend += '<span><span class="dot" style="background:' + color + '"></span>' +
-        esc(p.phase) + ' · ' + fmtDur(p.duration_seconds) + '</span>';
+        esc(phaseLabel(p.phase)) + ' · ' + fmtDur(p.duration_seconds) + '</span>';
     });
-    var rows = phases.map(function (p) {
-      return '<tr><td>' + esc(p.phase) + '</td><td>' + esc(p.reason) + '</td>' +
-        '<td class="num">' + fmtDur(p.duration_seconds) + '</td>' +
-        '<td>' + esc(fmtTime(p.started_at)) + '</td><td>' + esc(fmtTime(p.ended_at)) + '</td>' +
+    var maxDur = Math.max.apply(null, phases.map(function (p) { return p.duration_seconds || 0; }).concat([1]));
+    var rows = phases.map(function (p, i) {
+      var color = PHASE_COLORS[i % PHASE_COLORS.length];
+      var pct = Math.max(((p.duration_seconds || 0) / maxDur) * 100, 0);
+      var note = '';
+      if (p.reason && !NORMAL_REASONS[p.reason]) {
+        note = '<div class="phase-note" title="' + esc(p.reason) + '">备注：' + esc(reasonLabel(p.reason)) + '</div>';
+      }
+      return '<tr>' +
+        '<td class="phase-cell"><div class="phase-name" title="' + esc(p.phase) + '">' + esc(phaseLabel(p.phase)) + '</div>' + note + '</td>' +
+        '<td><div class="dur-cell"><span class="dur-track"><span class="dur-fill" style="width:' + pct.toFixed(1) +
+          '%;background:' + color + '"></span></span><span>' + fmtDur(p.duration_seconds) + '</span></div></td>' +
+        '<td class="time-cell">' + esc(fmtTime(p.started_at)) + '</td>' +
+        '<td class="time-cell">' + esc(fmtTime(p.ended_at)) + '</td>' +
         '<td class="num">' + esc(p.attempt) + '</td></tr>';
     }).join('');
     return '<section class="card"><h2>阶段时间线 <span class="hint">耗时按 transitions 相邻时间戳计算（本地时间）</span></h2>' +
       '<div class="phase-bar">' + bar + '</div>' +
       '<div class="phase-legend">' + legend + '</div>' +
-      '<div class="table-wrap"><table class="data"><thead><tr>' +
-      '<th>阶段</th><th>完成原因</th><th class="num">耗时</th><th>开始</th><th>结束</th><th class="num">attempt</th>' +
+      '<div class="table-wrap"><table class="data phase-table"><thead><tr>' +
+      '<th>阶段</th><th>耗时</th><th>开始</th><th>结束</th><th class="num">attempt</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div></section>';
   }
 
@@ -256,6 +412,9 @@
       '</div>';
     html += searchChart(s, q);
     if (s.candidates && s.candidates.length) {
+      var refBytes = s.reference_sample_bytes;
+      var sampleHeader = '编码后样本大小' +
+        (refBytes != null ? '<span class="th-note">（原始样本大小 ' + esc(fmtBytes(refBytes)) + '）</span>' : '');
       var rows = s.candidates.map(function (c) {
         return '<tr class="' + (c.selected ? 'selected' : '') + '">' +
           '<td class="num">' + fmt(c.quality_value, 0) + (c.selected ? ' ★' : '') + '</td>' +
@@ -266,12 +425,12 @@
           '<td class="num">' + fmtBytes(c.sample_bytes) + '</td>' +
           '<td>' + (c.passed ? '<span class="badge ok">通过</span>' : '<span class="badge fail">未通过</span>') + '</td>' +
           '<td>' + (c.cached ? '<span class="badge info">缓存</span>' : '') + '</td>' +
-          '<td>' + esc((c.fail_reasons || []).join('; ')) + '</td>' +
+          '<td>' + esc((c.fail_reasons || []).map(formatFailReason).join(' ')) + '</td>' +
           '<td class="num">' + fmtDur(c.elapsed_seconds) + '</td></tr>';
       }).join('');
       html += '<div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr>' +
         '<th class="num">Q</th><th class="num">mean</th><th class="num">p5</th><th class="num">p1</th>' +
-        '<th class="num">kbps</th><th class="num">样本大小</th><th>结果</th><th></th><th>失败原因</th><th class="num">耗时</th>' +
+        '<th class="num">kbps</th><th class="num">' + sampleHeader + '</th><th>结果</th><th></th><th>失败原因</th><th class="num">耗时</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
     (s.notes || []).forEach(function (n) {
@@ -288,13 +447,27 @@
     var qs = cands.map(function (c) { return c.quality_value; });
     var xmin = Math.min.apply(null, qs), xmax = Math.max.apply(null, qs);
     if (xmin === xmax) { xmin -= 1; xmax += 1; }
+    var vmafVals = [];
+    cands.forEach(function (c) {
+      if (c.mean_vmaf != null) vmafVals.push(c.mean_vmaf);
+      if (c.p5_vmaf != null) vmafVals.push(c.p5_vmaf);
+    });
+    var ymax = 100;
+    var yStep = 5;
+    var rawMin = vmafVals.length ? Math.min.apply(null, vmafVals) : 85;
+    var rangeMin = Math.min(rawMin, 85);
+    var ymin = Math.floor(rangeMin / yStep) * yStep;
+    if (ymin < 0) ymin = 0;
     var plotW = W - pad.l - pad.r, plotH = H - pad.t - pad.b;
     function x(v) { return pad.l + ((v - xmin) / (xmax - xmin)) * plotW; }
-    function y(v) { return pad.t + (1 - v / 100) * plotH; }
+    function y(v) {
+      var clamped = Math.max(ymin, Math.min(ymax, v));
+      return pad.t + (1 - (clamped - ymin) / (ymax - ymin)) * plotH;
+    }
     var out = '<div class="chart-wrap"><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="搜索候选 VMAF 曲线">';
-    for (var g = 0; g <= 100; g += 20) {
+    for (var g = ymin; g <= ymax + 1e-9; g += yStep) {
       out += '<line class="grid" x1="' + pad.l + '" y1="' + y(g) + '" x2="' + (W - pad.r) + '" y2="' + y(g) + '"/>';
-      out += '<text x="' + (pad.l - 8) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + g + '</text>';
+      out += '<text x="' + (pad.l - 8) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + Math.round(g) + '</text>';
     }
     out += '<line class="axis" x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '"/>';
     qs.forEach(function (qv) {
@@ -304,11 +477,11 @@
 
     var target = s.target_vmaf != null ? s.target_vmaf : q.target_vmaf;
     var p5min = s.p5_minimum != null ? s.p5_minimum : q.p5_minimum;
-    if (target != null) {
+    if (target != null && target >= ymin && target <= ymax) {
       out += '<line x1="' + pad.l + '" y1="' + y(target) + '" x2="' + (W - pad.r) + '" y2="' + y(target) + '" stroke="#16a34a" stroke-dasharray="5 4" stroke-width="1.2"/>';
       out += '<text x="' + (W - pad.r - 2) + '" y="' + (y(target) - 4) + '" text-anchor="end" fill="#16a34a">目标 mean ' + fmt(target, 1) + '</text>';
     }
-    if (p5min != null) {
+    if (p5min != null && p5min >= ymin && p5min <= ymax) {
       out += '<line x1="' + pad.l + '" y1="' + y(p5min) + '" x2="' + (W - pad.r) + '" y2="' + y(p5min) + '" stroke="#d97706" stroke-dasharray="5 4" stroke-width="1.2"/>';
       out += '<text x="' + (W - pad.r - 2) + '" y="' + (y(p5min) - 4) + '" text-anchor="end" fill="#d97706">p5 下限 ' + fmt(p5min, 1) + '</text>';
     }
@@ -345,7 +518,7 @@
       return '<div class="stage-card"><h3>' + esc(title) + ' <span class="badge muted">未执行</span></h3><div class="empty">无结果</div></div>';
     }
     var triggers = (stage.trigger_reasons || []).map(function (r) {
-      return '<span class="chip">' + esc(r) + '</span>';
+      return '<span class="chip" title="' + esc(r) + '">' + esc(translateTriggerReason(r)) + '</span>';
     }).join('');
     return '<div class="stage-card"><h3>' + esc(title) + ' ' +
       (stage.passed ? '<span class="badge ok">通过</span>' : '<span class="badge fail">未通过</span>') +
@@ -372,16 +545,16 @@
     var tabs = '';
     if (ver || exp) {
       tabs = '<span class="stage-tabs">' +
-        '<button data-stage="verification" class="' + (stage === ver ? 'active' : '') + '">verification</button>' +
-        '<button data-stage="expanded" class="' + (stage === exp ? 'active' : '') + '">expanded</button>' +
+        '<button data-stage="verification" class="' + (stage === ver ? 'active' : '') + '">独立验证</button>' +
+        '<button data-stage="expanded" class="' + (stage === exp ? 'active' : '') + '">扩抽验证</button>' +
         '</span>';
     }
     return '<section class="card"><h2>独立验证对比 ' + tabs + '</h2>' +
       '<div class="two-col">' +
-      stageCard('verification', ver, q) +
-      stageCard('expanded_verification', exp, q) +
+      stageCard('独立验证', ver, q) +
+      stageCard('扩抽验证', exp, q) +
       '</div>' +
-      '<h2 style="margin-top:14px">逐段 VMAF <span class="hint">' + esc(stage && stage.stage ? stage.stage : '') + ' · 柱子颜色按阈值着色</span></h2>' +
+      '<h2 style="margin-top:14px">逐段 VMAF <span class="hint">' + esc(stage && stage.stage ? stageLabel(stage.stage) : '') + ' · 柱子颜色按阈值着色</span></h2>' +
       segmentsChart(stage, q) +
       '</section>';
   }
@@ -438,13 +611,16 @@
       return html + '<div class="empty">无异常记录</div></section>';
     }
     html += '<div class="chips">' + (a.groups || []).map(function (g) {
-      return '<span class="chip">' + esc(g.stage) + ' · ' + esc(g.code) + ' × ' + esc(g.count) + '</span>';
+      return '<span class="chip" title="' + esc(g.stage + ' · ' + g.code) + '">' +
+        esc(stageLabel(g.stage)) + ' · ' + esc(verifyReasonLabel(g.code)) + ' × ' + esc(g.count) + '</span>';
     }).join('') + '</div>';
     var rows = a.items.map(function (it) {
-      return '<tr><td>' + esc(it.stage) + '</td><td class="num">' + esc(it.segment_index) + '</td>' +
+      return '<tr><td title="' + esc(it.stage) + '">' + esc(stageLabel(it.stage)) + '</td>' +
+        '<td class="num">' + esc(it.segment_index) + '</td>' +
         '<td class="num">' + fmt(it.start, 2) + '</td><td class="num">' + fmt(it.duration, 2) + '</td>' +
         '<td class="num">' + fmt(it.mean_vmaf) + '</td><td class="num">' + fmt(it.p5_vmaf) + '</td>' +
-        '<td class="num">' + fmt(it.p1_vmaf) + '</td><td>' + esc(it.reason) + '</td>' +
+        '<td class="num">' + fmt(it.p1_vmaf) + '</td>' +
+        '<td title="' + esc(it.reason) + '">' + esc(translateAnomalyReason(it.reason)) + '</td>' +
         '<td class="num">' + esc(it.n_subsample) + '</td></tr>';
     }).join('');
     html += '<div class="table-wrap"><table class="data"><thead><tr>' +

@@ -31,9 +31,17 @@ def _sample_task() -> dict[str, Any]:
         "config_snapshot": {"quality": {"target_vmaf": 95.0, "tolerance": 0.3, "p5_minimum": 90.0}},
         "input_info": {
             "duration": 600.0,
+            "size": 2000,
             "container_name": "mov",
             "video_streams": [
-                {"codec_name": "hevc", "width": 1920, "height": 1080, "pix_fmt": "yuv420p10le", "fps": 29.97}
+                {
+                    "codec_name": "hevc",
+                    "width": 1920,
+                    "height": 1080,
+                    "pix_fmt": "yuv420p10le",
+                    "fps": 29.97,
+                    "bit_rate": 2000000,
+                }
             ],
             "audio_streams": [{}],
             "subtitle_streams": [],
@@ -81,6 +89,8 @@ def _sample_task() -> dict[str, Any]:
             "selected": {
                 "quality_value": 54.0,
                 "sample_bytes": 1000,
+                "segment_bytes": [400, 600],
+                "total_duration": 10.0,
                 "avg_bitrate_kbps": 1500.0,
                 "passed": True,
                 "fail_reasons": [],
@@ -109,7 +119,13 @@ def _sample_task() -> dict[str, Any]:
         "selected_quality": 54.0,
         "full_encode_command": ["/usr/bin/ffmpeg", "-i", "/videos/demo.mp4", "/videos/out.mp4"],
         "output_validation": {
-            "checks": {"codec_match": True, "duration_ok": False, "failures": [{"code": "x"}]},
+            "checks": {
+                "codec_match": True,
+                "duration_ok": False,
+                "output_video_codec": "hevc",
+                "failures": [{"code": "x"}],
+            },
+            "temp_size_bytes": 1500,
             "decode_checks": [{"position": 0.0, "timestamp_seconds": 0.0, "ok": True, "returncode": 0, "command": ["ffmpeg"]}],
         },
         "output_verified": True,
@@ -153,13 +169,22 @@ def test_analyze_task_derives_phases_and_metrics() -> None:
     model = analyze_task(_sample_task())
     assert model["status_key"] == "failed"
     assert model["input"]["name"] == "demo.mp4"
+    assert model["input"]["size"] == 2000
+    assert model["output_size"] == 1500
+    assert model["compression_ratio"] == 0.75
+    assert model["output_validation"]["size_bytes"] == 1500
     assert model["quality"]["target_vmaf"] == 95.0
     phases = {p["phase"]: p["duration_seconds"] for p in model["phases"]}
     assert phases["probing"] == 0.2
     assert phases["sampling"] == 10.0
     assert phases["failed"] == 0.0
+    reasons = {p["phase"]: p["reason"] for p in model["phases"]}
+    assert reasons["probing"] == "probe input"
+    assert reasons["sampling"] == "materialize reference samples"
+    assert reasons["failed"] == "vmaf_frame_count_mismatch"
     assert model["plans"]["search"]["coverage_pct"] == round(10.0 / 600.0 * 100.0, 3)
     assert model["search"]["selected_quality"] == 54.0
+    assert model["target_video_codec"] == "hevc"
     assert [c["quality_value"] for c in model["search"]["candidates"]] == [54.0, 60.0]
     assert model["search"]["candidates"][0]["selected"] is True
     assert model["search"]["candidates"][1]["selected"] is False
@@ -175,6 +200,15 @@ def test_analyze_task_derives_phases_and_metrics() -> None:
     assert model["output_validation"]["checks"]["codec_match"] is True
     assert model["error"]["code"] == "vmaf_frame_count_mismatch"
     assert model["commands"]["full_encode"][0] == "/usr/bin/ffmpeg"
+
+
+def test_analyze_task_missing_sizes_yield_none() -> None:
+    raw = _sample_task()
+    raw["input_info"].pop("size")
+    raw["output_validation"].pop("temp_size_bytes")
+    model = analyze_task(raw)
+    assert model["output_size"] is None
+    assert model["compression_ratio"] is None
 
 
 def test_build_model_summary_and_render_escapes_data() -> None:
@@ -203,6 +237,23 @@ def test_load_tasks_skips_corrupt_json(tmp_path: Path) -> None:
     tasks = load_tasks(tmp_path)
     assert [t["task_id"] for t in tasks] == ["t_demo"]
     assert [t["task_id"] for t in load_tasks(tmp_path, ["t_demo", "missing"])] == ["t_demo"]
+
+
+def test_load_tasks_computes_reference_sample_bytes(tmp_path: Path) -> None:
+    ref1 = tmp_path / "ref1.mkv"
+    ref2 = tmp_path / "ref2.mkv"
+    ref1.write_bytes(b"x" * 10)
+    ref2.write_bytes(b"y" * 20)
+    raw = _sample_task()
+    raw["sample_plan"]["manifest"]["segments"] = [
+        {"reference_path": str(ref1)},
+        {"reference_path": str(ref2)},
+    ]
+    (tmp_path / "t_ref.json").write_text(json.dumps(raw), encoding="utf-8")
+    tasks = load_tasks(tmp_path)
+    assert tasks[0]["_reference_sample_bytes"] == 30
+    model = analyze_task(tasks[0])
+    assert model["search"]["reference_sample_bytes"] == 30
 
 
 def _write_task(data_dir: Path, task_id: str = "t_demo") -> None:

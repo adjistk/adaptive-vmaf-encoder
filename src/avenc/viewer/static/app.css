@@ -153,6 +153,16 @@ table.data tr.selected td { background: #eff6ff; }
 .phase-seg { height: 100%; }
 .phase-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
 .phase-legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+.phase-note { color: var(--warn); font-size: 11.5px; margin-top: 2px; }
+.phase-name { font-size: 13px; font-weight: 600; word-break: break-all; }
+table.data.phase-table td, table.data.phase-table th { vertical-align: middle; }
+table.data.phase-table td.phase-cell { vertical-align: top; }
+table.data.phase-table tbody tr:hover td { background: #f8fafc; }
+.dur-cell { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
+.dur-track { display: inline-block; width: 72px; height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; flex: 0 0 auto; }
+.dur-fill { display: block; height: 100%; border-radius: 999px; min-width: 2px; }
+.time-cell { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; }
+.th-note { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 
 .chart-wrap { overflow-x: auto; }
 svg.chart { display: block; width: 100%; height: auto; min-width: 560px; }

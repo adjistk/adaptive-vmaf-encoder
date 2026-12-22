@@ -59,12 +59,9 @@ def _analyze_phases(raw: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         started = _parse_ts(tr.get("timestamp"))
         if idx + 1 < len(transitions) and isinstance(transitions[idx + 1], dict):
-            next_tr = transitions[idx + 1]
-            ended = _parse_ts(next_tr.get("timestamp"))
-            reason = str(next_tr.get("reason") or "")
+            ended = _parse_ts(transitions[idx + 1].get("timestamp"))
         else:
             ended = _parse_ts(updated_at)
-            reason = str(tr.get("reason") or "")
         duration = round((ended - started).total_seconds(), 3) if started and ended else None
         phases.append(
             {
@@ -73,7 +70,7 @@ def _analyze_phases(raw: dict[str, Any]) -> list[dict[str, Any]]:
                 "started_at": tr.get("timestamp"),
                 "ended_at": ended.isoformat() if ended else None,
                 "duration_seconds": duration,
-                "reason": reason,
+                "reason": str(tr.get("reason") or ""),
                 "attempt": _int(tr.get("attempt")) or 0,
             }
         )
@@ -195,6 +192,7 @@ def _analyze_search(raw: dict[str, Any]) -> dict[str, Any] | None:
         "unstable_reason": search.get("unstable_reason"),
         "unstable_events": search.get("unstable_events") or [],
         "notes": [str(item) for item in (search.get("search_notes") or [])],
+        "reference_sample_bytes": _int(raw.get("_reference_sample_bytes")),
         "candidates": candidates,
     }
 
@@ -302,6 +300,8 @@ def _analyze_output_validation(raw: dict[str, Any]) -> dict[str, Any] | None:
         "checks_ok": all(bool_checks.values()) if bool_checks else False,
         "failures": [str(item) for item in (checks.get("failures") or [])],
         "duration_diff_seconds": _float(checks.get("duration_diff_seconds")),
+        "size_bytes": _int(validation.get("temp_size_bytes")),
+        "video_codec": str(checks.get("output_video_codec") or checks.get("expected_video_codec") or "") or None,
         "decode_checks": decode_checks,
         "preflight": stats.get("encoder_preflight") or {},
         "commit": stats.get("commit") or {},
@@ -316,6 +316,18 @@ def analyze_task(raw: dict[str, Any]) -> dict[str, Any]:
     quality = _analyze_quality(raw)
     error = raw.get("error") if isinstance(raw.get("error"), dict) else None
     commands = raw.get("full_encode_command")
+    output_validation = _analyze_output_validation(raw)
+    output_size = output_validation.get("size_bytes") if output_validation else None
+    compression_ratio = None
+    input_size = input_info.get("size")
+    if input_size and input_size > 0 and output_size is not None and output_size > 0:
+        compression_ratio = round(output_size / input_size, 4)
+    encoder = str(raw.get("encoder") or "")
+    target_video_codec = (output_validation or {}).get("video_codec") or {
+        "hevc_nvenc": "hevc",
+        "hevc_videotoolbox": "hevc",
+        "av1_nvenc": "av1",
+    }.get(encoder)
     return {
         "task_id": str(raw.get("task_id") or ""),
         "status": status,
@@ -328,7 +340,10 @@ def analyze_task(raw: dict[str, Any]) -> dict[str, Any]:
         "completed_phases": list(raw.get("completed_phases") or []),
         "input": input_info,
         "output_path": raw.get("output_path"),
-        "encoder": raw.get("encoder"),
+        "output_size": output_size,
+        "compression_ratio": compression_ratio,
+        "target_video_codec": target_video_codec,
+        "encoder": encoder or None,
         "encoder_quality_param": raw.get("encoder_quality_param"),
         "pix_fmt": raw.get("pix_fmt"),
         "vmaf_backend": raw.get("vmaf_backend"),
@@ -352,7 +367,7 @@ def analyze_task(raw: dict[str, Any]) -> dict[str, Any]:
         "verification": _analyze_stage_result(raw.get("verification_result")),
         "expanded": _analyze_stage_result(raw.get("expanded_result")),
         "anomalies": _analyze_anomalies(raw),
-        "output_validation": _analyze_output_validation(raw),
+        "output_validation": output_validation,
         "commands": {
             "full_encode": [str(x) for x in commands] if isinstance(commands, list) else [],
         },
@@ -380,6 +395,32 @@ def build_model(tasks_raw: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _sum_reference_sample_bytes(raw: dict[str, Any]) -> int | None:
+    sample_plan = raw.get("sample_plan")
+    if not isinstance(sample_plan, dict):
+        return None
+    manifest = sample_plan.get("manifest")
+    if not isinstance(manifest, dict):
+        return None
+    segments = manifest.get("segments")
+    if not isinstance(segments, list):
+        return None
+    total = 0
+    found = False
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        ref_path = seg.get("reference_path")
+        if not isinstance(ref_path, str) or not ref_path:
+            continue
+        try:
+            total += Path(ref_path).stat().st_size
+            found = True
+        except OSError:
+            continue
+    return total if found else None
+
+
 def load_tasks(tasks_dir: Path, task_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """读取任务 JSON 列表；损坏文件跳过并记录到 ``_load_errors`` 返回值之外的方式由调用方处理。"""
     if task_ids:
@@ -395,5 +436,6 @@ def load_tasks(tasks_dir: Path, task_ids: list[str] | None = None) -> list[dict[
         except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
+            payload["_reference_sample_bytes"] = _sum_reference_sample_bytes(payload)
             raw_tasks.append(payload)
     return raw_tasks
