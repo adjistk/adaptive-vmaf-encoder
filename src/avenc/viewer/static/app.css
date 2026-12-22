@@ -162,7 +162,6 @@ table.data.phase-table tbody tr:hover td { background: #f8fafc; }
 .dur-track { display: inline-block; width: 72px; height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; flex: 0 0 auto; }
 .dur-fill { display: block; height: 100%; border-radius: 999px; min-width: 2px; }
 .time-cell { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; }
-.th-note { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 
 .chart-wrap { overflow-x: auto; }
 svg.chart { display: block; width: 100%; height: auto; min-width: 560px; }

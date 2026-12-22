@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -872,6 +873,7 @@ def report_web_command(
     task_ids: list[str] | None = typer.Option(
         None, "--task", help="只分析指定 task_id，可重复指定"
     ),
+    no_open: bool = typer.Option(False, "--no-open", help="生成后不在浏览器中自动打开网页"),
     json_output: bool = typer.Option(False, "--json", help="输出机器可读 JSON"),
 ) -> None:
     """生成可离线打开的任务分析可视化网页（单文件 HTML）。"""
@@ -887,16 +889,24 @@ def report_web_command(
             raise AvencError("task_not_found", f"未找到可分析的任务 JSON：{paths.tasks_dir}")
         model = build_model(raw_tasks)
         written = write_report_html(model, output.expanduser().resolve())
+        opened = False
+        if not json_output and not no_open:
+            try:
+                opened = bool(webbrowser.open(written.as_uri()))
+            except (OSError, webbrowser.Error):
+                opened = False
         payload: dict[str, Any] = {
             "ok": True,
             "output_path": str(written),
             "task_count": len(raw_tasks),
             "summary": model["summary"],
+            "opened": opened,
         }
         out.result(
             payload,
             lambda data: out.out_console.print(
                 f"已生成任务分析网页：{data['output_path']}（共 {data['task_count']} 个任务）"
+                + ("，已在浏览器中打开" if data.get("opened") else "")
             ),
         )
     except AvencError as exc:

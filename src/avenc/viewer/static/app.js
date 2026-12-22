@@ -161,6 +161,26 @@
     return text;
   }
 
+  function formatBounds(bounds) {
+    if (!bounds || typeof bounds !== 'object' || Array.isArray(bounds)) return '—';
+    var parts = [];
+    var name = bounds.param_name != null && bounds.param_name !== '' ? String(bounds.param_name) : '';
+    if (bounds.min_value != null && bounds.max_value != null) {
+      parts.push((name ? name + ' ' : '') + bounds.min_value + ' ~ ' + bounds.max_value);
+    } else if (bounds.min_value != null) {
+      parts.push((name ? name + ' ' : '') + '≥ ' + bounds.min_value);
+    } else if (bounds.max_value != null) {
+      parts.push((name ? name + ' ' : '') + '≤ ' + bounds.max_value);
+    } else if (name) {
+      parts.push(name);
+    }
+    if (bounds.initial_value != null) parts.push('初始值 ' + bounds.initial_value);
+    if (bounds.higher_native_is_higher_quality === true) parts.push('数值越大质量越高');
+    else if (bounds.higher_native_is_higher_quality === false) parts.push('数值越小质量越高');
+    if (!parts.length) return JSON.stringify(bounds);
+    return parts.join(' · ');
+  }
+
   function esc(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;')
@@ -408,13 +428,10 @@
       '<span class="chip">目标 mean ≥ ' + fmt(s.target_vmaf != null ? s.target_vmaf : q.target_vmaf, 1) + '</span>' +
       '<span class="chip">p5 ≥ ' + fmt(s.p5_minimum != null ? s.p5_minimum : q.p5_minimum, 1) + '</span>' +
       '<span class="chip">选定 Q = ' + fmt(s.selected_quality, 0) + '</span>' +
-      '<span class="chip">bounds ' + esc(JSON.stringify(s.bounds || {})) + '</span>' +
+      '<span class="chip" title="' + esc(JSON.stringify(s.bounds || {})) + '">搜索边界：' + esc(formatBounds(s.bounds)) + '</span>' +
       '</div>';
     html += searchChart(s, q);
     if (s.candidates && s.candidates.length) {
-      var refBytes = s.reference_sample_bytes;
-      var sampleHeader = '编码后样本大小' +
-        (refBytes != null ? '<span class="th-note">（原始样本大小 ' + esc(fmtBytes(refBytes)) + '）</span>' : '');
       var rows = s.candidates.map(function (c) {
         return '<tr class="' + (c.selected ? 'selected' : '') + '">' +
           '<td class="num">' + fmt(c.quality_value, 0) + (c.selected ? ' ★' : '') + '</td>' +
@@ -430,7 +447,7 @@
       }).join('');
       html += '<div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr>' +
         '<th class="num">Q</th><th class="num">mean</th><th class="num">p5</th><th class="num">p1</th>' +
-        '<th class="num">kbps</th><th class="num">' + sampleHeader + '</th><th>结果</th><th></th><th>失败原因</th><th class="num">耗时</th>' +
+        '<th class="num">kbps</th><th class="num">编码后样本大小</th><th>结果</th><th></th><th>失败原因</th><th class="num">耗时</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
     (s.notes || []).forEach(function (n) {

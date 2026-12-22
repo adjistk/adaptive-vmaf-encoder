@@ -192,7 +192,6 @@ def _analyze_search(raw: dict[str, Any]) -> dict[str, Any] | None:
         "unstable_reason": search.get("unstable_reason"),
         "unstable_events": search.get("unstable_events") or [],
         "notes": [str(item) for item in (search.get("search_notes") or [])],
-        "reference_sample_bytes": _int(raw.get("_reference_sample_bytes")),
         "candidates": candidates,
     }
 
@@ -395,32 +394,6 @@ def build_model(tasks_raw: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _sum_reference_sample_bytes(raw: dict[str, Any]) -> int | None:
-    sample_plan = raw.get("sample_plan")
-    if not isinstance(sample_plan, dict):
-        return None
-    manifest = sample_plan.get("manifest")
-    if not isinstance(manifest, dict):
-        return None
-    segments = manifest.get("segments")
-    if not isinstance(segments, list):
-        return None
-    total = 0
-    found = False
-    for seg in segments:
-        if not isinstance(seg, dict):
-            continue
-        ref_path = seg.get("reference_path")
-        if not isinstance(ref_path, str) or not ref_path:
-            continue
-        try:
-            total += Path(ref_path).stat().st_size
-            found = True
-        except OSError:
-            continue
-    return total if found else None
-
-
 def load_tasks(tasks_dir: Path, task_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """读取任务 JSON 列表；损坏文件跳过并记录到 ``_load_errors`` 返回值之外的方式由调用方处理。"""
     if task_ids:
@@ -436,6 +409,5 @@ def load_tasks(tasks_dir: Path, task_ids: list[str] | None = None) -> list[dict[
         except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
-            payload["_reference_sample_bytes"] = _sum_reference_sample_bytes(payload)
             raw_tasks.append(payload)
     return raw_tasks

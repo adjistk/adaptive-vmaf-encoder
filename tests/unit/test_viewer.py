@@ -239,23 +239,6 @@ def test_load_tasks_skips_corrupt_json(tmp_path: Path) -> None:
     assert [t["task_id"] for t in load_tasks(tmp_path, ["t_demo", "missing"])] == ["t_demo"]
 
 
-def test_load_tasks_computes_reference_sample_bytes(tmp_path: Path) -> None:
-    ref1 = tmp_path / "ref1.mkv"
-    ref2 = tmp_path / "ref2.mkv"
-    ref1.write_bytes(b"x" * 10)
-    ref2.write_bytes(b"y" * 20)
-    raw = _sample_task()
-    raw["sample_plan"]["manifest"]["segments"] = [
-        {"reference_path": str(ref1)},
-        {"reference_path": str(ref2)},
-    ]
-    (tmp_path / "t_ref.json").write_text(json.dumps(raw), encoding="utf-8")
-    tasks = load_tasks(tmp_path)
-    assert tasks[0]["_reference_sample_bytes"] == 30
-    model = analyze_task(tasks[0])
-    assert model["search"]["reference_sample_bytes"] == 30
-
-
 def _write_task(data_dir: Path, task_id: str = "t_demo") -> None:
     tasks_dir = data_dir / "state" / "tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
@@ -275,8 +258,28 @@ def test_cli_report_web_generates_html(tmp_path: Path) -> None:
     assert payload["task_count"] == 1
     assert payload["summary"]["failed"] == 1
     assert Path(payload["output_path"]) == out_html.resolve()
+    assert payload["opened"] is False
     assert out_html.exists()
     assert "window.__TASK_ANALYSIS__" in out_html.read_text(encoding="utf-8")
+
+
+def test_cli_report_web_opens_browser_by_default(tmp_path: Path, monkeypatch: Any) -> None:
+    data_dir = tmp_path / "data"
+    _write_task(data_dir)
+    out_html = tmp_path / "report.html"
+    opened_urls: list[str] = []
+    monkeypatch.setattr("avenc.cli.commands.webbrowser.open", lambda url: opened_urls.append(url) or True)
+    result = runner.invoke(app, ["--data-dir", str(data_dir), "report", "web", "-o", str(out_html)])
+    assert result.exit_code == 0, result.output
+    assert opened_urls == [out_html.resolve().as_uri()]
+    assert "已在浏览器中打开" in result.output
+
+    opened_urls.clear()
+    result = runner.invoke(
+        app, ["--data-dir", str(data_dir), "report", "web", "-o", str(out_html), "--no-open"]
+    )
+    assert result.exit_code == 0, result.output
+    assert opened_urls == []
 
 
 def test_cli_report_web_unknown_task_and_empty_dir(tmp_path: Path) -> None:
